@@ -1,0 +1,5 @@
+streamlit
+pdfplumber
+openpyxl
+pandas
+google-genai

@@ -1,0 +1,6 @@
+config_api.json
+input/*.pdf
+input/*.xlsx
+output/*
+__pycache__/
+*.bat
