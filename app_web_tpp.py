@@ -119,10 +119,51 @@ def parse_kawin(status_raw, jmlh, jiwa):
     ka_text = f"K/{anak}" if istri > 0 else (f"JD/{anak}" if s.startswith('JD') else f"TK/{anak}")
     return st_text, anak, ka_text, istri
 
-def write_xlsm(template_path, output_path, rows, periode_date):
+def replace_pejabat_in_workbook(wb, pejabat_cfg):
+    ks_nama  = pejabat_cfg.get("ks_nama", "").strip()
+    ks_nip   = pejabat_cfg.get("ks_nip", "").strip()
+    bnd_nama = pejabat_cfg.get("bnd_nama", "").strip()
+    bnd_nip  = pejabat_cfg.get("bnd_nip", "").strip()
+
+    if not any([ks_nama, ks_nip, bnd_nama, bnd_nip]):
+        return
+
+    for sname in wb.sheetnames:
+        if sname.strip().lower() == 'rekap_tpp':
+            continue
+        ws = wb[sname]
+        for r in range(1, ws.max_row + 1):
+            for c in range(1, ws.max_column + 1):
+                val = ws.cell(row=r, column=c).value
+                if not isinstance(val, str) or val.startswith('='):
+                    continue
+                new_val = val
+                if ks_nama and "SYAHRYANTO" in new_val.upper():
+                    new_val = re.sub(r'SYAHRYANTO[^\n]*', ks_nama, new_val, flags=re.IGNORECASE)
+                if ks_nip and "197708262006041005" in re.sub(r'\s+', '', new_val):
+                    new_val = re.sub(r'19770826\s*200604\s*1\s*005', ks_nip, new_val)
+                if bnd_nama and "bendahara" in new_val.lower() and "pengeluaran" in new_val.lower():
+                    for offset in range(2, 7):
+                        if r + offset <= ws.max_row:
+                            target_cell = ws.cell(row=r + offset, column=c)
+                            tval = str(target_cell.value or "").strip()
+                            if tval and not tval.startswith('=') and "nip" not in tval.lower() and len(tval) > 3:
+                                target_cell.value = bnd_nama
+                                if bnd_nip and r + offset + 1 <= ws.max_row:
+                                    nip_cell = ws.cell(row=r + offset + 1, column=c)
+                                    nval = str(nip_cell.value or "")
+                                    if "nip" in nval.lower() or re.search(r'\d{8}', nval):
+                                        nip_cell.value = f"NIP. {bnd_nip}" if "nip" in nval.lower() else bnd_nip
+                                break
+                if new_val != val:
+                    ws.cell(row=r, column=c).value = new_val
+
+def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None):
     wb = openpyxl.load_workbook(template_path, keep_vba=True)
     bpjs_sheet = next((n for n in wb.sheetnames if n.strip().lower() == 'bpjs'), None)
     if bpjs_sheet: wb[bpjs_sheet]['C5'].value = periode_date
+    if pejabat_cfg:
+        replace_pejabat_in_workbook(wb, pejabat_cfg)
     ws = wb['rekap_tpp']
     for idx, r_vals in enumerate(rows):
         for col_idx, val in enumerate(r_vals, start=1):
@@ -157,6 +198,12 @@ with st.sidebar:
         if up_tpl_p3k:
             with open(os.path.join(WORK_DIR, "custom_P3K.xlsm"), "wb") as f: f.write(up_tpl_p3k.getbuffer())
             st.caption("✅ Template P3K kustom aktif.")
+
+    with st.expander("3️⃣ Pejabat Penandatangan (Kosongkan = Default)"):
+        ks_nama  = st.text_input("Nama Kepala Sekolah", placeholder="Contoh: Drs. Ahmad, M.Pd")
+        ks_nip   = st.text_input("NIP Kepala Sekolah", placeholder="Contoh: 197001011995121001")
+        bnd_nama = st.text_input("Nama Bendahara", placeholder="Contoh: Siti Aminah, S.E.")
+        bnd_nip  = st.text_input("NIP Bendahara", placeholder="Contoh: 198505052010012002")
 
     st.divider()
     st.header("🤖 Pengaturan Asisten AI")
@@ -210,8 +257,9 @@ if proses_btn:
 
             out_pns = os.path.join(WORK_DIR, f"TPP_PNS_{nama_skl}_{periode_str}.xlsm")
             out_p3k = os.path.join(WORK_DIR, f"TPP_P3K_{nama_skl}_{periode_str}.xlsm")
-            write_xlsm(tpl_pns, out_pns, pns_rows, periode_date)
-            write_xlsm(tpl_p3k, out_p3k, p3k_rows, periode_date)
+            pejabat_cfg = {"ks_nama": ks_nama, "ks_nip": ks_nip, "bnd_nama": bnd_nama, "bnd_nip": bnd_nip}
+            write_xlsm(tpl_pns, out_pns, pns_rows, periode_date, pejabat_cfg)
+            write_xlsm(tpl_p3k, out_p3k, p3k_rows, periode_date, pejabat_cfg)
 
             st.session_state["hasil"] = {
                 "sekolah": nama_skl.replace("_", " "), "periode": periode_str,
