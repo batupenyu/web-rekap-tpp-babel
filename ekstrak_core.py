@@ -14,6 +14,28 @@ def clean_num(val):
 def clean_text(val):
     return str(val).strip() if val else ""
 
+def identify_pdf_type(pdf_path):
+    fname = os.path.basename(pdf_path).lower()
+    if 'perhitungan' in fname:
+        return 'PERHITUNGAN'
+    if 'lembar3' in fname or 'lembar_3' in fname or 'lembar 3' in fname:
+        return 'LEMBAR3'
+    if 'pembayaran' in fname:
+        return 'PEMBAYARAN'
+    try:
+        with pdfplumber.open(pdf_path) as pdf:
+            if pdf.pages:
+                txt = (pdf.pages[0].extract_text() or "").upper()
+                if "PERHITUNGAN" in txt and ("POT." in txt or "SKP" in txt or "PRESENSI" in txt):
+                    return 'PERHITUNGAN'
+                if "BEBAN KERJA" in txt and "TEMPAT BERTUGAS" in txt and "KELANGKAAN PROFESI" in txt:
+                    return 'LEMBAR3'
+                if "PEMBAYARAN" in txt and "TUNJANGAN PLT" in txt:
+                    return 'PEMBAYARAN'
+    except Exception:
+        pass
+    return 'GAJI'
+
 def parse_perhitungan(pdf_path):
     data_map = {}
     with pdfplumber.open(pdf_path) as pdf:
@@ -107,7 +129,7 @@ def parse_gaji_pdfs(input_dir):
 
     for pdf_path in sorted(glob.glob(os.path.join(input_dir, "*.pdf"))):
         fname = os.path.basename(pdf_path)
-        if any(k in fname.lower() for k in ['perhitungan', 'pembayaran', 'lembar3']): continue
+        if identify_pdf_type(pdf_path) != 'GAJI': continue
         with pdfplumber.open(pdf_path) as pdf:
             for page_num, page in enumerate(pdf.pages, 1):
                 lines = {}

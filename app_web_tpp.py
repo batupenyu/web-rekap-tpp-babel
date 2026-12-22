@@ -5,7 +5,7 @@ import pandas as pd
 import pdfplumber
 import openpyxl
 from google import genai
-from ekstrak_core import parse_perhitungan, parse_lembar3, parse_gaji_pdfs
+from ekstrak_core import parse_perhitungan, parse_lembar3, parse_gaji_pdfs, identify_pdf_type
 
 LOGO_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "logo_babel.png")
 st.set_page_config(
@@ -228,8 +228,9 @@ with st.sidebar:
 
 if proses_btn:
     active_dir = WORK_DIR if glob.glob(os.path.join(WORK_DIR, "*.pdf")) else DEFAULT_INPUT
-    perhitungan_files = [f for f in glob.glob(os.path.join(active_dir, "*.pdf")) if "perhitungan" in os.path.basename(f).lower()]
-    lembar3_files     = [f for f in glob.glob(os.path.join(active_dir, "*.pdf")) if "lembar3" in os.path.basename(f).lower()]
+    all_pdfs = sorted(glob.glob(os.path.join(active_dir, "*.pdf")))
+    perhitungan_files = [f for f in all_pdfs if identify_pdf_type(f) == 'PERHITUNGAN']
+    lembar3_files     = [f for f in all_pdfs if identify_pdf_type(f) == 'LEMBAR3']
 
     if not perhitungan_files or not lembar3_files:
         st.error("File PDF 'perhitungan' dan 'lembar3' wajib diunggah terlebih dahulu!")
@@ -250,7 +251,7 @@ if proses_btn:
                 p, g, nik = p_map.get(nip, {}), g_map.get(nip, {}), nik_map.get(nip, "")
                 tgl = g.get('Tanggal_Lahir') or f"{nip[6:8]}-{nip[4:6]}-{nip[0:4]}"
                 st_k, j_anak, k_anak, j_istri = parse_kawin(g.get('Status_Kawin', ''), g.get('JMLH', 0), g.get('JIWA', 0))
-                is_p3k = ('P3K' in g.get('Sumber', '').upper()) or ('(P3K)' in item['JABATAN'].upper()) or (len(nip) >= 14 and nip[12:14] == '21')
+                is_p3k = ('P3K' in g.get('Sumber', '').upper()) or ('PPPK' in g.get('Sumber', '').upper()) or ('(P3K)' in item['JABATAN'].upper()) or (item['GOL'] in ['V', 'VII', 'IX', 'X', 'XI']) or (len(nip) >= 14 and nip[12:14] == '21')
                 kol13 = float(p.get("POT_KINERJA_13") or 0)
                 row = [
                     nip, item["NAMA"], tgl, g.get('NPWP', ''), g.get('No_Rekening', ''),
