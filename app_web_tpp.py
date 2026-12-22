@@ -7,7 +7,12 @@ import openpyxl
 from google import genai
 from ekstrak_core import parse_perhitungan, parse_lembar3, parse_gaji_pdfs
 
-st.set_page_config(page_title="Sistem AI Rekap TPP & Gaji Multi-Sekolah", page_icon="🏫", layout="wide")
+LOGO_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "logo_babel.png")
+st.set_page_config(
+    page_title="Sistem AI Rekap TPP & Gaji Multi-Sekolah",
+    page_icon=LOGO_PATH if os.path.exists(LOGO_PATH) else "🏛️",
+    layout="wide"
+)
 
 BASE_DIR         = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_TPL_PNS  = os.path.join(BASE_DIR, 'template', 'TPP PNS.xlsm')
@@ -171,7 +176,13 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None)
             if col_idx in (1, 4, 5, 21): c.number_format = '@'
     wb.save(output_path)
 
-st.title("🏫 Sistem Web Otomatisasi TPP & Gaji (Multi-Sekolah)")
+col_logo, col_judul = st.columns([1, 11], vertical_alignment="center")
+with col_logo:
+    if os.path.exists(LOGO_PATH):
+        st.image(LOGO_PATH, width=68)
+with col_judul:
+    st.title("Sistem Web Otomatisasi TPP & Gaji (Multi-Sekolah)")
+    st.caption("Pemerintah Provinsi Kepulauan Bangka Belitung — Dinas Pendidikan")
 
 with st.sidebar:
     st.header("1️⃣ Upload Dokumen Bulanan")
