@@ -164,16 +164,78 @@ def replace_pejabat_in_workbook(wb, pejabat_cfg):
                     ws.cell(row=r, column=c).value = new_val
 
 def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None):
+    from copy import copy
+    from openpyxl.utils import get_column_letter
+    from openpyxl.formula.translate import Translator
+
     wb = openpyxl.load_workbook(template_path, keep_vba=True)
     bpjs_sheet = next((n for n in wb.sheetnames if n.strip().lower() == 'bpjs'), None)
-    if bpjs_sheet: wb[bpjs_sheet]['C5'].value = periode_date
+    if bpjs_sheet:
+        wb[bpjs_sheet]['C5'].value = periode_date
     if pejabat_cfg:
         replace_pejabat_in_workbook(wb, pejabat_cfg)
+
     ws = wb['rekap_tpp']
+    old_max_row = ws.max_row
+    max_col = max(ws.max_column, 24)
+    new_last_row = max(2, 1 + len(rows))
+
+    # Simpan template gaya & rumus tambahan (jika ada kolom rumus setelah kolom 24) dari baris 2
+    row2_styles = {}
+    row2_formulas = {}
+    for c in range(1, max_col + 1):
+        cell2 = ws.cell(row=2, column=c)
+        row2_styles[c] = {
+            'font': copy(cell2.font),
+            'fill': copy(cell2.fill),
+            'border': copy(cell2.border),
+            'alignment': copy(cell2.alignment),
+            'number_format': cell2.number_format
+        }
+        if c > 24 and isinstance(cell2.value, str) and cell2.value.startswith('='):
+            row2_formulas[c] = (cell2.coordinate, cell2.value)
+
+    # 1. Tulis data pegawai baru & terapkan style/rumus dinamis
     for idx, r_vals in enumerate(rows):
+        row_num = 2 + idx
         for col_idx, val in enumerate(r_vals, start=1):
-            c = ws.cell(row=2 + idx, column=col_idx, value=val)
-            if col_idx in (1, 4, 5, 21): c.number_format = '@'
+            c = ws.cell(row=row_num, column=col_idx, value=val)
+            st_cfg = row2_styles.get(col_idx)
+            if st_cfg:
+                c.font = copy(st_cfg['font'])
+                c.fill = copy(st_cfg['fill'])
+                c.border = copy(st_cfg['border'])
+                c.alignment = copy(st_cfg['alignment'])
+                c.number_format = '@' if col_idx in (1, 4, 5, 21) else st_cfg['number_format']
+            elif col_idx in (1, 4, 5, 21):
+                c.number_format = '@'
+
+        # Salin rumus tambahan di sebelah kanan kolom 24 (jika ada di template)
+        for col_idx, (orig_coord, orig_formula) in row2_formulas.items():
+            c = ws.cell(row=row_num, column=col_idx)
+            c.value = Translator(orig_formula, origin=orig_coord).translate_formula(c.coordinate)
+            st_cfg = row2_styles.get(col_idx)
+            if st_cfg:
+                c.font = copy(st_cfg['font'])
+                c.fill = copy(st_cfg['fill'])
+                c.border = copy(st_cfg['border'])
+                c.alignment = copy(st_cfg['alignment'])
+                c.number_format = st_cfg['number_format']
+
+    # 2. Bersihkan sisa baris lama jika jumlah pegawai sekolah lebih sedikit dari template
+    if old_max_row > new_last_row:
+        for r_del in range(new_last_row + 1, old_max_row + 1):
+            for c_del in range(1, max_col + 1):
+                cell_del = ws.cell(row=r_del, column=c_del)
+                cell_del.value = None
+                cell_del.border = openpyxl.styles.Border()
+
+    # 3. Sesuaikan rentang Excel Table (table1/table2) di sheet rekap_tpp secara otomatis
+    if ws.tables:
+        end_col_letter = get_column_letter(max_col)
+        for tbl in ws.tables.values():
+            tbl.ref = f"A1:{end_col_letter}{new_last_row}"
+
     wb.save(output_path)
 
 col_logo, col_judul = st.columns([1, 11], vertical_alignment="center")
