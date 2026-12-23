@@ -434,18 +434,19 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
     if rekap_skl_sheet:
         ws_skl = wb[rekap_skl_sheet]
 
-        def find_total_row(sheet_name, fallback):
+        def find_total_row(sheet_name, start_search_row, val_col_idx):
             if not sheet_name:
-                return fallback
+                return start_search_row
             w = wb[sheet_name]
-            for r in range(10, min(w.max_row + 1, 200)):
-                row_txt = " ".join(str(w.cell(row=r, column=c).value or "") for c in range(1, min(w.max_column + 1, 8))).upper()
-                if "TOTAL" in row_txt or "JUMLAH" in row_txt:
+            for r in range(start_search_row, min(w.max_row + 1, start_search_row + 10)):
+                cell_val = str(w.cell(row=r, column=val_col_idx).value or "")
+                lbl_txt  = " ".join(str(w.cell(row=r, column=c).value or "") for c in range(1, 5)).upper()
+                if cell_val.startswith("=SUM") or "TOTAL" in lbl_txt or "JUMLAH" in lbl_txt:
                     return r
-            return fallback
+            return start_search_row
 
-        dn_tot_r   = find_total_row(dn_sheet, 12 + len(rows))
-        bpjs_tot_r = find_total_row(bpjs_sheet, 10 + len(rows))
+        dn_tot_r   = find_total_row(dn_sheet, 12 + len(rows), 7)    # Kolom G (7) pada daftar nominatif
+        bpjs_tot_r = find_total_row(bpjs_sheet, 10 + len(rows), 15) # Kolom O (15) pada bpjs
 
         # C8 = Total TPP dari daftar nominatif; D8, E8, F8 = Total Pajak, BPJS 1%, BPJS 4% dari bpjs
         ws_skl['C8'].value = f"='daftar nominatif'!G{dn_tot_r}"
