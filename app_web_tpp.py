@@ -369,6 +369,29 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
                 if needed_width > curr_width:
                     ws.column_dimensions[col_letter].width = min(needed_width, 45)
 
+        # 4. Hitung tinggi row cell otomatis menyesuaikan isi sel (termasuk wrap_text & panjang jabatan)
+        import math
+        for r_curr in range(first_sheet_row, final_last_row + 1):
+            max_visual_lines = 1
+            for c_chk in range(1, ws.max_column + 1):
+                val = ws.cell(row=r_curr, column=c_chk).value
+                if val is None:
+                    continue
+                txt = str(val)
+                if txt.startswith('='):
+                    if c_chk == 2 and ('CHAR(10)' in txt.upper() or 'BPJS!B' in txt.upper()):
+                        max_visual_lines = max(max_visual_lines, 2)
+                    continue
+                col_let = get_column_letter(c_chk)
+                col_w   = max(ws.column_dimensions[col_let].width or 14, 8)
+                lines_in_cell = 0
+                for sub_line in txt.split('\n'):
+                    lines_in_cell += max(1, math.ceil(len(sub_line) / max(col_w - 2, 4)))
+                if lines_in_cell > max_visual_lines:
+                    max_visual_lines = lines_in_cell
+
+            ws.row_dimensions[r_curr].height = max(24, max_visual_lines * 15 + 6)
+
 def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None, detected_sekolah=''):
     import re
     from copy import copy
