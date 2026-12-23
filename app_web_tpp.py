@@ -573,6 +573,36 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
             cell_c = ws_bpjs.cell(row=bpjs_r, column=3)
             cell_c.value = f'=IF(rekap_tpp!A{rekap_r}="","",rekap_tpp!A{rekap_r})'
             cell_c.number_format = '@' 
+
+        # Seragamkan ketebalan garis border paling kanan pada seluruh baris tabel pegawai di sheet 'bpjs'
+        last_table_col = 1
+        for c_chk in range(1, ws_bpjs.max_column + 1):
+            if ws_bpjs.cell(row=10, column=c_chk).value is not None:
+                last_table_col = c_chk
+
+        ref_right_side = copy(ws_bpjs.cell(row=10, column=last_table_col).border.right)
+        if not ref_right_side or not ref_right_side.style:
+            ref_right_side = openpyxl.styles.Side(style='thin', color='000000')
+
+        for idx in range(len(rows)):
+            bpjs_r = 10 + idx
+            cell_edge = ws_bpjs.cell(row=bpjs_r, column=last_table_col)
+            b_old = cell_edge.border
+            cell_edge.border = openpyxl.styles.Border(
+                left=copy(b_old.left),
+                right=copy(ref_right_side),
+                top=copy(b_old.top),
+                bottom=copy(b_old.bottom)
+            )
+            # Bersihkan border kiri yang tertinggal pada kolom kosong tepat di sebelah kanan tabel
+            cell_after = ws_bpjs.cell(row=bpjs_r, column=last_table_col + 1)
+            b_after = cell_after.border
+            cell_after.border = openpyxl.styles.Border(
+                left=openpyxl.styles.Side(style=None),
+                right=copy(b_after.right),
+                top=copy(b_after.top),
+                bottom=copy(b_after.bottom)
+            )
     replace_pejabat_in_workbook(wb, pejabat_cfg or {}, periode_date)
     wb.save(output_path)
 
