@@ -147,6 +147,10 @@ def replace_pejabat_in_workbook(wb, pejabat_cfg):
                     new_val = re.sub(r'SYAHRYANTO[^\n]*', ks_nama, new_val, flags=re.IGNORECASE)
                 if ks_nip and "197708262006041005" in re.sub(r'\s+', '', new_val):
                     new_val = re.sub(r'19770826\s*200604\s*1\s*005', ks_nip, new_val)
+                if bnd_nama and "JOKO SANTOSO" in new_val.upper():
+                    new_val = re.sub(r'Joko\s+Santoso', bnd_nama, new_val, flags=re.IGNORECASE)
+                if bnd_nip and "198004072005011007" in re.sub(r'\s+', '', new_val):
+                    new_val = re.sub(r'19800407\s*200501\s*1\s*007', bnd_nip, new_val)
                 if bnd_nama and "bendahara" in new_val.lower() and "pengeluaran" in new_val.lower():
                     for offset in range(2, 7):
                         if r + offset <= ws.max_row:
@@ -163,10 +167,27 @@ def replace_pejabat_in_workbook(wb, pejabat_cfg):
                 if new_val != val:
                     ws.cell(row=r, column=c).value = new_val
 
+def shift_merged_cells(ws, pivot_row, delta):
+    from openpyxl.worksheet.cell_range import CellRange
+    saved_ranges = []
+    for rng in list(ws.merged_cells.ranges):
+        saved_ranges.append((rng.min_col, rng.min_row, rng.max_col, rng.max_row))
+        ws.unmerge_cells(str(rng))
+
+    for min_c, min_r, max_c, max_r in saved_ranges:
+        if min_r >= pivot_row:
+            new_min_r = min_r + delta
+            new_max_r = max_r + delta
+            if new_min_r >= pivot_row and new_max_r >= new_min_r:
+                ws.merge_cells(start_row=new_min_r, start_column=min_c, end_row=new_max_r, end_column=max_c)
+        elif max_r < pivot_row:
+            ws.merge_cells(start_row=min_r, start_column=min_c, end_row=max_r, end_column=max_c)
+
 def adjust_report_sheets(wb, target_count, sekolah_label=""):
     import re
     from copy import copy
     from openpyxl.formula.translate import Translator
+    from openpyxl.utils import get_column_letter
 
     if target_count <= 0:
         return
@@ -176,7 +197,6 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
             continue
         ws = wb[sname]
 
-        # Ganti teks hardcoded SMK NEGERI 1 KOBA / SMKN 1 KOBA di seluruh sel sheet cetak jika sekolah_label tersedia
         if sekolah_label:
             for r in range(1, ws.max_row + 1):
                 for c in range(1, ws.max_column + 1):
@@ -211,7 +231,19 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
         if target_count < template_count:
             del_start  = first_sheet_row + target_count
             del_amount = template_count - target_count
+
+            # Unmerge dulu sebelum delete_rows, lalu geser merged cells di bawahnya ke atas
+            saved_rngs = [(rng.min_col, rng.min_row, rng.max_col, rng.max_row) for rng in ws.merged_cells.ranges]
+            for rng in list(ws.merged_cells.ranges):
+                ws.unmerge_cells(str(rng))
+
             ws.delete_rows(del_start, amount=del_amount)
+
+            for min_c, min_r, max_c, max_r in saved_rngs:
+                if min_r >= del_start + del_amount:
+                    ws.merge_cells(start_row=min_r - del_amount, start_column=min_c, end_row=max_r - del_amount, end_column=max_c)
+                elif max_r < del_start:
+                    ws.merge_cells(start_row=min_r, start_column=min_c, end_row=max_r, end_column=max_c)
 
             new_end = del_start - 1
             for r in range(del_start, ws.max_row + 1):
@@ -224,12 +256,23 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
         elif target_count > template_count:
             ins_start  = last_sheet_row + 1
             ins_amount = target_count - template_count
+
+            # Unmerge dulu sebelum insert_rows agar baris baru tidak tertimpa merge baris TOTAL
+            saved_rngs = [(rng.min_col, rng.min_row, rng.max_col, rng.max_row) for rng in ws.merged_cells.ranges]
+            for rng in list(ws.merged_cells.ranges):
+                ws.unmerge_cells(str(rng))
+
             ws.insert_rows(ins_start, amount=ins_amount)
+
+            for min_c, min_r, max_c, max_r in saved_rngs:
+                if min_r >= ins_start:
+                    ws.merge_cells(start_row=min_r + ins_amount, start_column=min_c, end_row=max_r + ins_amount, end_column=max_c)
+                elif max_r < ins_start:
+                    ws.merge_cells(start_row=min_r, start_column=min_c, end_row=max_r, end_column=max_c)
 
             max_c = ws.max_column
             for offset in range(ins_amount):
                 curr_r = ins_start + offset
-                # 1. Samakan tinggi baris agar Nama + NIP tidak terpotong
                 ws.row_dimensions[curr_r].height = max(src_height, 28)
 
                 for c in range(1, max_c + 1):
@@ -247,7 +290,6 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
                         except Exception:
                             dst_cell.value = val
                     elif isinstance(val, str) and val.strip():
-                        # Salin teks statis seperti nama sekolah di kolom paling kanan
                         dst_cell.value = val
 
             new_end = last_sheet_row + ins_amount
@@ -258,7 +300,6 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
                         val = re.sub(rf'(:\$?[A-Z]+\$?){last_sheet_row}\b', rf'\g<1>{new_end}', val)
                         ws.cell(row=r, column=c).value = val
 
-        # 2. Pastikan seluruh nomor urut di Kolom A (1 s.d. target_count) terisi rapi
         final_last_row = first_sheet_row + target_count - 1
         for idx_no, r_curr in enumerate(range(first_sheet_row, final_last_row + 1), start=1):
             c_no = ws.cell(row=r_curr, column=1)
@@ -267,8 +308,6 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
             if (ws.row_dimensions[r_curr].height or 0) < 26:
                 ws.row_dimensions[r_curr].height = max(src_height, 28)
 
-        # 3. Sesuaikan lebar kolom (Auto-Fit) pada kolom teks seperti UNIT KERJA agar tidak terpotong
-        from openpyxl.utils import get_column_letter
         for c in range(2, ws.max_column + 1):
             col_letter = get_column_letter(c)
             curr_width = ws.column_dimensions[col_letter].width or 12
@@ -276,7 +315,6 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
             for r_chk in range(first_sheet_row, final_last_row + 1):
                 val = ws.cell(row=r_chk, column=c).value
                 if isinstance(val, str) and not val.startswith('='):
-                    # Ambil baris terpanjang jika teks multi-baris
                     longest_line = max((len(line) for line in val.split('\n')), default=0)
                     if longest_line > max_len:
                         max_len = longest_line
