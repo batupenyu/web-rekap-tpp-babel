@@ -301,7 +301,7 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
                 ws.row_dimensions[curr_r].height = max(src_height, 28)
 
                 for c in range(1, max_c + 1):
-                    src_cell = ws.cell(row=last_sheet_row, column=c)
+                    src_cell = ws.cell(row=first_sheet_row, column=c)
                     dst_cell = ws.cell(row=curr_r, column=c)
                     dst_cell.font = copy(src_cell.font)
                     dst_cell.fill = copy(src_cell.fill)
@@ -326,6 +326,16 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
                         ws.cell(row=r, column=c).value = val
 
         final_last_row = first_sheet_row + target_count - 1
+        if 'daftar nominatif' in sname.strip().lower():
+            for r_nom in range(first_sheet_row, final_last_row + 1):
+                if ws.cell(row=r_nom, column=8).value is None:
+                    ws.cell(row=r_nom, column=8).value = 0
+                if ws.cell(row=r_nom, column=9).value is None:
+                    ws.cell(row=r_nom, column=9).value = 1
+                if not ws.cell(row=r_nom, column=10).value:
+                    ws.cell(row=r_nom, column=10).value = f'=G{r_nom}*I{r_nom}'
+                if not ws.cell(row=r_nom, column=12).value:
+                    ws.cell(row=r_nom, column=12).value = f'=J{r_nom}-K{r_nom}' 
         for idx_no, r_curr in enumerate(range(first_sheet_row, final_last_row + 1), start=1):
             c_no = ws.cell(row=r_curr, column=1)
             if not (isinstance(c_no.value, str) and c_no.value.startswith('=')):
