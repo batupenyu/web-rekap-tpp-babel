@@ -464,7 +464,7 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
                 val = cell.value
                 if isinstance(val, str) and 'nominatif' in val.lower():
                     new_val = re.sub(
-                        r"(nominatif['"]?!\$?[A-Z]+\$?)\d+",
+                        r"""(nominatif['"]?!\$?[A-Z]+\$?)\d+""",
                         rf"\g<1>{dn_tot_r_sptjm}",
                         val,
                         flags=re.IGNORECASE
