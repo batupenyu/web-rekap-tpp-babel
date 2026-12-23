@@ -611,6 +611,10 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
             for c_b in range(1, ws_tpl.max_column + 1):
                 ws_tpl.cell(row=r_b, column=c_b).border = no_bdr
 
+        # Set tinggi baris (row height) pada sheet 'template' menjadi 14.5
+        for r_h in range(2, ws_tpl.max_row + 1):
+            ws_tpl.row_dimensions[r_h].height = 14.5
+
     # Rapikan tinggi baris, lebar kolom, dan perataan teks pada sheet 'bank'
     bank_sheet = next((n for n in wb.sheetnames if 'bank' in n.strip().lower()), None)
     if bank_sheet:
