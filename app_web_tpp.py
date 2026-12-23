@@ -308,6 +308,29 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None)
             tbl.ref = re.sub(r'(\d+)$', str(new_last_row), tbl.ref)
 
     adjust_report_sheets(wb, len(rows))
+
+    # Set cell B10 (Nama & NIP) dan C10 (NIP) pada sheet 'bpjs' langsung dari 'rekap_tpp'
+    if bpjs_sheet and len(rows) > 0:
+        ws_bpjs = wb[bpjs_sheet]
+        if pejabat_cfg:
+            if pejabat_cfg.get("nama_pd", "").strip():
+                ws_bpjs['C3'].value = f": {pejabat_cfg['nama_pd'].strip().upper()}"
+            if pejabat_cfg.get("wilayah", "").strip():
+                ws_bpjs['C4'].value = f": {pejabat_cfg['wilayah'].strip().upper()}"
+
+        for idx in range(len(rows)):
+            rekap_r = 2 + idx
+            bpjs_r  = 10 + idx
+            cell_b  = ws_bpjs.cell(row=bpjs_r, column=2)
+            cell_b.value = f'=IF(rekap_tpp!A{rekap_r}="","",rekap_tpp!B{rekap_r}&CHAR(10)&"NIP."&rekap_tpp!A{rekap_r})'
+            al = copy(cell_b.alignment) if cell_b.alignment else openpyxl.styles.Alignment()
+            al.wrap_text = True
+            cell_b.alignment = al
+
+            # Pastikan kolom C (NIP) terhubung langsung ke rekap_tpp!A{rekap_r}
+            cell_c = ws_bpjs.cell(row=bpjs_r, column=3)
+            cell_c.value = f'=IF(rekap_tpp!A{rekap_r}="","",rekap_tpp!A{rekap_r})'
+            cell_c.number_format = '@' 
     wb.save(output_path)
 
 col_logo, col_judul = st.columns([1, 11], vertical_alignment="center")
@@ -344,7 +367,9 @@ with st.sidebar:
             with open(os.path.join(WORK_DIR, "custom_P3K.xlsm"), "wb") as f: f.write(up_tpl_p3k.getbuffer())
             st.caption("✅ Template P3K kustom aktif.")
 
-    with st.expander("3️⃣ Pejabat Penandatangan (Kosongkan = Default)"):
+    with st.expander("3️⃣ Identitas Sekolah & Pejabat (Kosongkan = Default)"):
+        nama_pd  = st.text_input("Nama PD / Sekolah", placeholder="Contoh: SMKN 1 TOBOALI")
+        wilayah  = st.text_input("Wilayah / Kabupaten", placeholder="Contoh: BANGKA SELATAN")
         ks_nama  = st.text_input("Nama Kepala Sekolah", placeholder="Contoh: Drs. Ahmad, M.Pd")
         ks_nip   = st.text_input("NIP Kepala Sekolah", placeholder="Contoh: 197001011995121001")
         bnd_nama = st.text_input("Nama Bendahara", placeholder="Contoh: Siti Aminah, S.E.")
@@ -418,7 +443,7 @@ if proses_btn:
 
             out_pns = os.path.join(WORK_DIR, f"TPP_PNS_{nama_skl}_{periode_str}.xlsm")
             out_p3k = os.path.join(WORK_DIR, f"TPP_P3K_{nama_skl}_{periode_str}.xlsm")
-            pejabat_cfg = {"ks_nama": ks_nama, "ks_nip": ks_nip, "bnd_nama": bnd_nama, "bnd_nip": bnd_nip}
+            pejabat_cfg = {"nama_pd": nama_pd, "wilayah": wilayah, "ks_nama": ks_nama, "ks_nip": ks_nip, "bnd_nama": bnd_nama, "bnd_nip": bnd_nip}
             write_xlsm(tpl_pns, out_pns, pns_rows, periode_date, pejabat_cfg)
             write_xlsm(tpl_p3k, out_p3k, p3k_rows, periode_date, pejabat_cfg)
 
