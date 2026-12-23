@@ -124,68 +124,72 @@ def parse_kawin(status_raw, jmlh, jiwa):
     ka_text = f"K/{anak}" if istri > 0 else (f"JD/{anak}" if s.startswith('JD') else f"TK/{anak}")
     return st_text, anak, ka_text, istri
 
-def replace_pejabat_in_workbook(wb, pejabat_cfg=None):
+def replace_pejabat_in_workbook(wb, pejabat_cfg=None, periode_date=None):
     import re
     pejabat_cfg = pejabat_cfg or {}
-    ks_nama  = pejabat_cfg.get("ks_nama", "").strip()
-    ks_nip   = pejabat_cfg.get("ks_nip", "").strip()
-    bnd_nama = pejabat_cfg.get("bnd_nama", "").strip()
-    bnd_nip  = pejabat_cfg.get("bnd_nip", "").strip()
+    ks_nama  = pejabat_cfg.get("ks_nama", "").strip() or "DR. H. Wahyudi Himawan, S.Si, MT"
+    ks_nip   = pejabat_cfg.get("ks_nip", "").strip() or "19710723200312 1 001"
+    bnd_nama = pejabat_cfg.get("bnd_nama", "").strip() or "Joko Santoso"
+    bnd_nip  = pejabat_cfg.get("bnd_nip", "").strip() or "198004072005011007"
+    wilayah_ttd = pejabat_cfg.get("wilayah", "").strip() or "Pangkalan Baru"
+
+    BULAN_ID = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"]
+    bln_thn_str = f"{BULAN_ID[periode_date.month - 1]} {periode_date.year}" if periode_date else ""
+
+    target_sheets = ["rekap nominatif etukin", "daftar nominatif", "rekap per sekolah"]
 
     for sname in wb.sheetnames:
-        if sname.strip().lower() == 'rekap_tpp':
+        sname_low = sname.strip().lower()
+        if sname_low == 'rekap_tpp':
             continue
         ws = wb[sname]
 
-        # 1. Temukan baris blok tanda tangan (Kuasa Pengguna Anggaran / Bendahara)
-        ttd_rows = set()
+        # Cari baris jangkar "Kuasa Pengguna Anggaran"
+        kpa_row, kpa_col = None, None
+        bnd_col = None
         for r in range(1, ws.max_row + 1):
             for c in range(1, ws.max_column + 1):
                 val = ws.cell(row=r, column=c).value
-                if isinstance(val, str) and ("kuasa pengguna anggaran" in val.lower() or "bendahara pengeluaran" in val.lower()):
-                    for offset in range(-4, 9):
-                        if 1 <= r + offset <= ws.max_row:
-                            ttd_rows.add(r + offset)
+                if isinstance(val, str):
+                    v_low = val.lower()
+                    if "kuasa pengguna anggaran" in v_low:
+                        kpa_row, kpa_col = r, c
+                    if "bendahara pengeluaran" in v_low:
+                        bnd_col = c
 
-        # 2. Sembunyikan angka 0 di seluruh kolom pada area blok tanda tangan
-        for r in ttd_rows:
-            for c in range(1, ws.max_column + 1):
-                cell = ws.cell(row=r, column=c)
-                if cell.value == 0 or (isinstance(cell.value, str) and cell.value.startswith('=')):
-                    cell.number_format = '0;-0;;@'
+        # Pulihkan & lengkapi struktur blok tanda tangan pada 3 sheet target (atau sheet yang memiliki KPA)
+        if kpa_row is not None and (sname_low in target_sheets or any(t in sname_low for t in target_sheets)):
+            # Pastikan baris di atas KPA yang bernilai 0 disembunyikan
+            for back in range(1, 4):
+                if kpa_row - back >= 1:
+                    for c in range(1, ws.max_column + 1):
+                        if ws.cell(row=kpa_row - back, column=c).value == 0:
+                            ws.cell(row=kpa_row - back, column=c).value = None
 
-        # 3. Ganti Nama & NIP KPA/Kepala Sekolah dan Bendahara jika diisi di web
-        if any([ks_nama, ks_nip, bnd_nama, bnd_nip]):
-            for r in range(1, ws.max_row + 1):
-                for c in range(1, ws.max_column + 1):
-                    cell = ws.cell(row=r, column=c)
-                    val = cell.value
-                    if not isinstance(val, str):
-                        continue
+            # Sisi Kiri: Kuasa Pengguna Anggaran (3 baris jabatan + Nama & NIP 5 baris di bawahnya)
+            ws.cell(row=kpa_row, column=kpa_col).value = "Kuasa Pengguna Anggaran"
+            ws.cell(row=kpa_row + 1, column=kpa_col).value = "Cabang Dinas Pendidikan Wilayah I"
+            ws.cell(row=kpa_row + 2, column=kpa_col).value = "Provinsi Kepulauan Bangka Belitung"
 
-                    new_val = val
-                    if ks_nama:
-                        new_val = re.sub(r'DR\.\s*H\.\s*Wahyudi\s+Himawan[^\n"]*', ks_nama, new_val, flags=re.IGNORECASE)
-                        new_val = re.sub(r'SYAHRYANTO[^\n"]*', ks_nama, new_val, flags=re.IGNORECASE)
-                    if ks_nip:
-                        nip_fmt = ks_nip if ks_nip.upper().startswith("NIP") else f"NIP. {ks_nip}"
-                        new_val = re.sub(r'NIP\.?\s*19710723\s*200312\s*1\s*001', nip_fmt, new_val, flags=re.IGNORECASE)
-                        new_val = re.sub(r'NIP\.?\s*19770826\s*200604\s*1\s*005', nip_fmt, new_val, flags=re.IGNORECASE)
-                        if "197107232003121001" in re.sub(r'\s+', '', new_val):
-                            new_val = re.sub(r'19710723\s*200312\s*1\s*001', ks_nip, new_val)
-                        if "197708262006041005" in re.sub(r'\s+', '', new_val):
-                            new_val = re.sub(r'19770826\s*200604\s*1\s*005', ks_nip, new_val)
+            # Cari baris nama KPA (biasanya kpa_row + 5 atau + 6)
+            nama_kpa_r = kpa_row + 6
+            for off in range(4, 9):
+                v_chk = str(ws.cell(row=kpa_row + off, column=kpa_col).value or "")
+                if "wahyudi" in v_chk.lower() or "syahryanto" in v_chk.lower() or "nip" in str(ws.cell(row=kpa_row + off + 1, column=kpa_col).value or "").lower():
+                    nama_kpa_r = kpa_row + off
+                    break
 
-                    if bnd_nama:
-                        new_val = re.sub(r'Joko\s+Santoso[^\n"]*', bnd_nama, new_val, flags=re.IGNORECASE)
-                    if bnd_nip:
-                        bnip_fmt = bnd_nip if bnd_nip.upper().startswith("NIP") else f"NIP.{bnd_nip}"
-                        new_val = re.sub(r'NIP\.?\s*19800407\s*200501\s*1\s*007', bnip_fmt, new_val, flags=re.IGNORECASE)
-                        if "198004072005011007" in re.sub(r'\s+', '', new_val):
-                            new_val = re.sub(r'19800407\s*200501\s*1\s*007', bnd_nip, new_val)
+            ws.cell(row=nama_kpa_r, column=kpa_col).value = ks_nama
+            ws.cell(row=nama_kpa_r + 1, column=kpa_col).value = ks_nip if ks_nip.upper().startswith("NIP") else f"NIP. {ks_nip}"
 
-                    if new_val != val:
-                        cell.value = new_val
+            # Sisi Kanan: Tempat/Tanggal, Bendahara Pengeluaran Pembantu, Nama & NIP
+            if bnd_col is not None:
+                if bln_thn_str:
+                    ws.cell(row=kpa_row, column=bnd_col).value = f"{wilayah_ttd},     {bln_thn_str}"
+                ws.cell(row=kpa_row + 1, column=bnd_col).value = "Bendahara Pengeluaran Pembantu,"
+                ws.cell(row=kpa_row + 2, column=bnd_col).value = None
+                ws.cell(row=nama_kpa_r, column=bnd_col).value = bnd_nama
+                ws.cell(row=nama_kpa_r + 1, column=bnd_col).value = bnd_nip if bnd_nip.upper().startswith("NIP") else f"NIP.{bnd_nip}"
 
 def shift_merged_cells(ws, pivot_row, delta):
     from openpyxl.worksheet.cell_range import CellRange
@@ -352,7 +356,7 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
     bpjs_sheet = next((n for n in wb.sheetnames if n.strip().lower() == 'bpjs'), None)
     if bpjs_sheet:
         wb[bpjs_sheet]['C5'].value = periode_date
-    replace_pejabat_in_workbook(wb, pejabat_cfg or {})
+    replace_pejabat_in_workbook(wb, pejabat_cfg or {}, periode_date)
 
     ws = wb['rekap_tpp']
     old_max_row  = ws.max_row
