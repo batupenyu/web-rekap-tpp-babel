@@ -427,6 +427,32 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
     skl_final = (pejabat_cfg.get('nama_pd', '').strip() if pejabat_cfg else '') or detected_sekolah.replace('_', ' ')
     adjust_report_sheets(wb, len(rows), skl_final)
 
+    # Perbarui referensi baris TOTAL di sheet 'rekap per sekolah' agar sesuai jumlah pegawai dinamis
+    rekap_skl_sheet = next((n for n in wb.sheetnames if 'rekap per sekolah' in n.strip().lower()), None)
+    dn_sheet        = next((n for n in wb.sheetnames if 'daftar nominatif' in n.strip().lower()), None)
+
+    if rekap_skl_sheet:
+        ws_skl = wb[rekap_skl_sheet]
+
+        def find_total_row(sheet_name, fallback):
+            if not sheet_name:
+                return fallback
+            w = wb[sheet_name]
+            for r in range(10, min(w.max_row + 1, 200)):
+                row_txt = " ".join(str(w.cell(row=r, column=c).value or "") for c in range(1, min(w.max_column + 1, 8))).upper()
+                if "TOTAL" in row_txt or "JUMLAH" in row_txt:
+                    return r
+            return fallback
+
+        dn_tot_r   = find_total_row(dn_sheet, 12 + len(rows))
+        bpjs_tot_r = find_total_row(bpjs_sheet, 10 + len(rows))
+
+        # C8 = Total TPP dari daftar nominatif; D8, E8, F8 = Total Pajak, BPJS 1%, BPJS 4% dari bpjs
+        ws_skl['C8'].value = f"='daftar nominatif'!G{dn_tot_r}"
+        ws_skl['D8'].value = f"=bpjs!O{bpjs_tot_r}"
+        ws_skl['E8'].value = f"=bpjs!M{bpjs_tot_r}"
+        ws_skl['F8'].value = f"=bpjs!L{bpjs_tot_r}"
+
     # Set cell B10 (Nama & NIP) dan C10 (NIP) pada sheet 'bpjs' langsung dari 'rekap_tpp'
     if bpjs_sheet and len(rows) > 0:
         ws_bpjs = wb[bpjs_sheet]
