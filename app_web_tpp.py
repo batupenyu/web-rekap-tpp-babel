@@ -135,87 +135,62 @@ def replace_pejabat_in_workbook(wb, pejabat_cfg=None, periode_date=None):
 
     BULAN_ID = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"]
     bln_thn_str = f"{BULAN_ID[periode_date.month - 1]} {periode_date.year}" if periode_date else ""
-
-    target_sheets = ["rekap nominatif etukin", "daftar nominatif", "rekap per sekolah"]
+    tgl_kanan   = f"{wilayah_ttd},     {bln_thn_str}" if bln_thn_str else wilayah_ttd
+    ks_nip_fmt  = ks_nip if ks_nip.upper().startswith("NIP") else f"NIP. {ks_nip}"
+    bnd_nip_fmt = bnd_nip if bnd_nip.upper().startswith("NIP") else f"NIP.{bnd_nip}"
 
     for sname in wb.sheetnames:
-        sname_low = sname.strip().lower()
-        if sname_low == 'rekap_tpp':
+        if sname.strip().lower() == 'rekap_tpp':
             continue
         ws = wb[sname]
 
-        # Cari jangkar baris "Kuasa Pengguna Anggaran" atau nama KPA default
-        kpa_row, kpa_col, bnd_col = None, None, None
-        for r in range(1, ws.max_row + 1):
+        # Cari baris nama KPA ("Wahyudi" / "Syahryanto") atau "Bendahara Pengeluaran" sebagai jangkar pasti
+        nama_row, kpa_col, bnd_col = None, None, None
+        bend_title_row = None
+
+        for r in range(1, min(ws.max_row + 1, 150)):
             for c in range(1, ws.max_column + 1):
-                val = ws.cell(row=r, column=c).value
-                if isinstance(val, str):
-                    v_low = val.lower()
-                    if "kuasa pengguna anggaran" in v_low:
-                        kpa_row, kpa_col = r, c
-                    if "bendahara pengeluaran" in v_low:
+                val = str(ws.cell(row=r, column=c).value or "")
+                v_low = val.lower()
+                if ("wahyudi" in v_low or "syahryanto" in v_low) and not val.startswith('='):
+                    nama_row = r
+                    kpa_col = c
+                if ("joko santoso" in v_low) and not val.startswith('='):
+                    bnd_col = c
+                if "bendahara pengeluaran" in v_low and not val.startswith('='):
+                    bend_title_row = r
+                    if bnd_col is None:
                         bnd_col = c
 
-        if kpa_row is not None and any(t in sname_low for t in target_sheets):
-            # Hapus semua nilai 0 atau rumus yang menghasilkan 0 pada area 4 baris di atas hingga 3 baris di bawah KPA
-            for r_chk in range(max(1, kpa_row - 4), min(ws.max_row + 1, kpa_row + 4)):
-                for c_chk in range(1, ws.max_column + 1):
-                    v_chk = ws.cell(row=r_chk, column=c_chk).value
-                    if v_chk == 0 or (isinstance(v_chk, str) and v_chk.startswith('=')):
-                        ws.cell(row=r_chk, column=c_chk).value = None
-
-            # Jika bnd_col belum ketemu karena tadi tertimpa 0, cari kolom tanda tangan kanan (kolom H / I / J / K)
+        if nama_row is not None and kpa_col is not None:
+            # Baris jabatan atas selalu 6 atau 7 baris di atas baris nama KPA
+            top_row = (bend_title_row - 1) if bend_title_row else (nama_row - 7)
+            if top_row < 1:
+                top_row = max(1, nama_row - 7)
             if bnd_col is None:
-                for r_chk in range(kpa_row, min(ws.max_row + 1, kpa_row + 9)):
-                    for c_chk in range(max(4, kpa_col + 3), ws.max_column + 1):
-                        v_chk = str(ws.cell(row=r_chk, column=c_chk).value or "").lower()
-                        if "joko" in v_chk or "19800407" in v_chk or "bendahara" in v_chk:
-                            bnd_col = c_chk
-                            break
-                    if bnd_col:
-                        break
-            if bnd_col is None:
-                bnd_col = max(kpa_col + 5, 8)
+                bnd_col = max(kpa_col + 4, 6)
 
-            # Unmerge sel-sel di baris kpa_row s.d. kpa_row + 2 agar teks 3 baris jabatan tidak tersembunyi
+            # Unmerge sel-sel di baris top_row s.d. top_row + 2 agar 3 baris jabatan tidak terpotong/tertimpa
             for rng in list(ws.merged_cells.ranges):
-                if rng.min_row >= kpa_row - 2 and rng.max_row <= kpa_row + 3:
+                if rng.min_row >= top_row and rng.max_row <= top_row + 2:
                     ws.unmerge_cells(str(rng))
 
-            base_font = copy(ws.cell(row=kpa_row, column=kpa_col).font)
+            # Tulis lengkap 3 baris jabatan KPA (Kiri)
+            ws.cell(row=top_row,     column=kpa_col).value = "Kuasa Pengguna Anggaran"
+            ws.cell(row=top_row + 1, column=kpa_col).value = "Cabang Dinas Pendidikan Wilayah I"
+            ws.cell(row=top_row + 2, column=kpa_col).value = "Provinsi Kepulauan Bangka Belitung"
 
-            # Tulis lengkap 3 baris jabatan KPA di sisi kiri
-            for idx_line, text_line in enumerate([
-                "Kuasa Pengguna Anggaran",
-                "Cabang Dinas Pendidikan Wilayah I",
-                "Provinsi Kepulauan Bangka Belitung"
-            ]):
-                c_left = ws.cell(row=kpa_row + idx_line, column=kpa_col)
-                c_left.value = text_line
-                c_left.font = copy(base_font)
+            # Tulis lengkap Tanggal & Jabatan Bendahara (Kanan)
+            ws.cell(row=top_row,     column=bnd_col).value = tgl_kanan
+            ws.cell(row=top_row + 1, column=bnd_col).value = "Bendahara Pengeluaran Pembantu,"
+            ws.cell(row=top_row + 2, column=bnd_col).value = None
 
-            # Tulis lengkap Tanggal & Jabatan Bendahara di sisi kanan
-            c_tgl = ws.cell(row=kpa_row, column=bnd_col)
-            c_tgl.value = f"{wilayah_ttd},     {bln_thn_str}" if bln_thn_str else wilayah_ttd
-            c_tgl.font = copy(base_font)
+            # Tulis Nama & NIP KPA (Kiri) dan Bendahara (Kanan)
+            ws.cell(row=nama_row,     column=kpa_col).value = ks_nama
+            ws.cell(row=nama_row + 1, column=kpa_col).value = ks_nip_fmt
 
-            c_bnd = ws.cell(row=kpa_row + 1, column=bnd_col)
-            c_bnd.value = "Bendahara Pengeluaran Pembantu,"
-            c_bnd.font = copy(base_font)
-
-            # Cari baris nama KPA (4 s.d. 8 baris di bawah kpa_row)
-            nama_kpa_r = kpa_row + 6
-            for off in range(4, 9):
-                v_chk = str(ws.cell(row=kpa_row + off, column=kpa_col).value or "").lower()
-                if "wahyudi" in v_chk or "syahryanto" in v_chk or "nip" in str(ws.cell(row=kpa_row + off + 1, column=kpa_col).value or "").lower():
-                    nama_kpa_r = kpa_row + off
-                    break
-
-            ws.cell(row=nama_kpa_r, column=kpa_col).value = ks_nama
-            ws.cell(row=nama_kpa_r + 1, column=kpa_col).value = ks_nip if ks_nip.upper().startswith("NIP") else f"NIP. {ks_nip}"
-
-            ws.cell(row=nama_kpa_r, column=bnd_col).value = bnd_nama
-            ws.cell(row=nama_kpa_r + 1, column=bnd_col).value = bnd_nip if bnd_nip.upper().startswith("NIP") else f"NIP.{bnd_nip}"
+            ws.cell(row=nama_row,     column=bnd_col).value = bnd_nama
+            ws.cell(row=nama_row + 1, column=bnd_col).value = bnd_nip_fmt
 
 def shift_merged_cells(ws, pivot_row, delta):
     from openpyxl.worksheet.cell_range import CellRange
