@@ -267,6 +267,24 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
             if (ws.row_dimensions[r_curr].height or 0) < 26:
                 ws.row_dimensions[r_curr].height = max(src_height, 28)
 
+        # 3. Sesuaikan lebar kolom (Auto-Fit) pada kolom teks seperti UNIT KERJA agar tidak terpotong
+        from openpyxl.utils import get_column_letter
+        for c in range(2, ws.max_column + 1):
+            col_letter = get_column_letter(c)
+            curr_width = ws.column_dimensions[col_letter].width or 12
+            max_len = 0
+            for r_chk in range(first_sheet_row, final_last_row + 1):
+                val = ws.cell(row=r_chk, column=c).value
+                if isinstance(val, str) and not val.startswith('='):
+                    # Ambil baris terpanjang jika teks multi-baris
+                    longest_line = max((len(line) for line in val.split('\n')), default=0)
+                    if longest_line > max_len:
+                        max_len = longest_line
+            if max_len > 0:
+                needed_width = max_len + 4
+                if needed_width > curr_width:
+                    ws.column_dimensions[col_letter].width = min(needed_width, 45)
+
 def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None, detected_sekolah=''):
     import re
     from copy import copy
