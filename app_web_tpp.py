@@ -176,20 +176,15 @@ def adjust_report_sheets(wb, target_count):
             continue
         ws = wb[sname]
 
-        # Deteksi baris data pegawai pada sheet cetak:
-        # Ciri: memiliki rumus yang mengandung "NIP tidak ditemukan" atau referensi ke rekap_tpp / ROW()
         data_rows = []
         for r in range(1, ws.max_row + 1):
-            has_emp_formula = False
             for c in range(1, min(ws.max_column + 1, 15)):
                 val = ws.cell(row=r, column=c).value
                 if isinstance(val, str) and val.startswith('='):
                     v_up = val.upper()
-                    if ("NIP TIDAK DITEMUKAN" in v_up or "REKAP_TPP" in v_up or "INDEX(" in v_up or "VLOOKUP(" in v_up) and "SUM(" not in v_up:
-                        has_emp_formula = True
+                    if ("NIP TIDAK DITEMUKAN" in v_up or "REKAP_TPP" in v_up or "VLOOKUP(" in v_up) and "SUM(" not in v_up:
+                        data_rows.append(r)
                         break
-            if has_emp_formula:
-                data_rows.append(r)
 
         if len(data_rows) < 2:
             continue
@@ -203,17 +198,13 @@ def adjust_report_sheets(wb, target_count):
             del_amount = template_count - target_count
             ws.delete_rows(del_start, amount=del_amount)
 
-            # Perbarui rumus SUM di baris TOTAL dan di bawahnya
             new_end = del_start - 1
             for r in range(del_start, ws.max_row + 1):
                 for c in range(1, ws.max_column + 1):
                     val = ws.cell(row=r, column=c).value
                     if isinstance(val, str) and val.startswith('='):
-                        ws.cell(row=r, column=c).value = re.sub(
-                            rf'(:\$?[A-Z]+\$?){last_sheet_row}\b',
-                            rf'\g<1>{new_end}',
-                            val
-                        )
+                        val = re.sub(rf'(:\$?[A-Z]+\$?){last_sheet_row}\b', rf'\g<1>{new_end}', val)
+                        ws.cell(row=r, column=c).value = val
 
         elif target_count > template_count:
             ins_start  = last_sheet_row + 1
@@ -233,7 +224,10 @@ def adjust_report_sheets(wb, target_count):
                     dst_cell.number_format = src_cell.number_format
                     val = src_cell.value
                     if isinstance(val, str) and val.startswith('='):
-                        dst_cell.value = Translator(val, origin=src_cell.coordinate).translate_formula(dst_cell.coordinate)
+                        try:
+                            dst_cell.value = Translator(val, origin=src_cell.coordinate).translate_formula(dst_cell.coordinate)
+                        except Exception:
+                            dst_cell.value = val
                     elif c == 1 and isinstance(val, (int, float)):
                         dst_cell.value = int(val) + offset + 1
 
@@ -242,11 +236,8 @@ def adjust_report_sheets(wb, target_count):
                 for c in range(1, ws.max_column + 1):
                     val = ws.cell(row=r, column=c).value
                     if isinstance(val, str) and val.startswith('='):
-                        ws.cell(row=r, column=c).value = re.sub(
-                            rf'(:\$?[A-Z]+\$?){last_sheet_row}\b',
-                            rf'\g<1>{new_end}',
-                            val
-                        )
+                        val = re.sub(rf'(:\$?[A-Z]+\$?){last_sheet_row}\b', rf'\g<1>{new_end}', val)
+                        ws.cell(row=r, column=c).value = val
 
 def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None):
     import re
