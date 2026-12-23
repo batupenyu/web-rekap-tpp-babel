@@ -125,13 +125,11 @@ def parse_kawin(status_raw, jmlh, jiwa):
     return st_text, anak, ka_text, istri
 
 def replace_pejabat_in_workbook(wb, pejabat_cfg):
+    import re
     ks_nama  = pejabat_cfg.get("ks_nama", "").strip()
     ks_nip   = pejabat_cfg.get("ks_nip", "").strip()
     bnd_nama = pejabat_cfg.get("bnd_nama", "").strip()
     bnd_nip  = pejabat_cfg.get("bnd_nip", "").strip()
-
-    if not any([ks_nama, ks_nip, bnd_nama, bnd_nip]):
-        return
 
     for sname in wb.sheetnames:
         if sname.strip().lower() == 'rekap_tpp':
@@ -139,33 +137,45 @@ def replace_pejabat_in_workbook(wb, pejabat_cfg):
         ws = wb[sname]
         for r in range(1, ws.max_row + 1):
             for c in range(1, ws.max_column + 1):
-                val = ws.cell(row=r, column=c).value
+                cell = ws.cell(row=r, column=c)
+                val = cell.value
+
+                # Sembunyikan angka 0 pada blok tanda tangan (baris di atas Kuasa Pengguna Anggaran / Bendahara)
+                if isinstance(val, str) and ("kuasa pengguna anggaran" in val.lower() or "bendahara pengeluaran" in val.lower()):
+                    for back in range(1, 4):
+                        if r - back >= 1:
+                            above_cell = ws.cell(row=r - back, column=c)
+                            if above_cell.value == 0 or (isinstance(above_cell.value, str) and above_cell.value.startswith('=')):
+                                above_cell.number_format = '0;-0;;@'
+
                 if not isinstance(val, str) or val.startswith('='):
                     continue
+
                 new_val = val
-                if ks_nama and "SYAHRYANTO" in new_val.upper():
+                # Ganti Nama & NIP Kepala Sekolah / KPA default (Wahyudi Himawan & Syahryanto)
+                if ks_nama:
+                    new_val = re.sub(r'DR\.\s*H\.\s*Wahyudi\s+Himawan[^\n]*', ks_nama, new_val, flags=re.IGNORECASE)
                     new_val = re.sub(r'SYAHRYANTO[^\n]*', ks_nama, new_val, flags=re.IGNORECASE)
-                if ks_nip and "197708262006041005" in re.sub(r'\s+', '', new_val):
-                    new_val = re.sub(r'19770826\s*200604\s*1\s*005', ks_nip, new_val)
-                if bnd_nama and "JOKO SANTOSO" in new_val.upper():
-                    new_val = re.sub(r'Joko\s+Santoso', bnd_nama, new_val, flags=re.IGNORECASE)
-                if bnd_nip and "198004072005011007" in re.sub(r'\s+', '', new_val):
-                    new_val = re.sub(r'19800407\s*200501\s*1\s*007', bnd_nip, new_val)
-                if bnd_nama and "bendahara" in new_val.lower() and "pengeluaran" in new_val.lower():
-                    for offset in range(2, 7):
-                        if r + offset <= ws.max_row:
-                            target_cell = ws.cell(row=r + offset, column=c)
-                            tval = str(target_cell.value or "").strip()
-                            if tval and not tval.startswith('=') and "nip" not in tval.lower() and len(tval) > 3:
-                                target_cell.value = bnd_nama
-                                if bnd_nip and r + offset + 1 <= ws.max_row:
-                                    nip_cell = ws.cell(row=r + offset + 1, column=c)
-                                    nval = str(nip_cell.value or "")
-                                    if "nip" in nval.lower() or re.search(r'\d{8}', nval):
-                                        nip_cell.value = f"NIP. {bnd_nip}" if "nip" in nval.lower() else bnd_nip
-                                break
+                if ks_nip:
+                    nip_fmt = ks_nip if ks_nip.upper().startswith("NIP") else f"NIP. {ks_nip}"
+                    new_val = re.sub(r'NIP\.?\s*19710723\s*200312\s*1\s*001', nip_fmt, new_val, flags=re.IGNORECASE)
+                    new_val = re.sub(r'NIP\.?\s*19770826\s*200604\s*1\s*005', nip_fmt, new_val, flags=re.IGNORECASE)
+                    if "197107232003121001" in re.sub(r'\s+', '', new_val):
+                        new_val = re.sub(r'19710723\s*200312\s*1\s*001', ks_nip, new_val)
+                    if "197708262006041005" in re.sub(r'\s+', '', new_val):
+                        new_val = re.sub(r'19770826\s*200604\s*1\s*005', ks_nip, new_val)
+
+                # Ganti Nama & NIP Bendahara default (Joko Santoso)
+                if bnd_nama:
+                    new_val = re.sub(r'Joko\s+Santoso[^\n]*', bnd_nama, new_val, flags=re.IGNORECASE)
+                if bnd_nip:
+                    bnip_fmt = bnd_nip if bnd_nip.upper().startswith("NIP") else f"NIP.{bnd_nip}"
+                    new_val = re.sub(r'NIP\.?\s*19800407\s*200501\s*1\s*007', bnip_fmt, new_val, flags=re.IGNORECASE)
+                    if "198004072005011007" in re.sub(r'\s+', '', new_val):
+                        new_val = re.sub(r'19800407\s*200501\s*1\s*007', bnd_nip, new_val)
+
                 if new_val != val:
-                    ws.cell(row=r, column=c).value = new_val
+                    cell.value = new_val
 
 def shift_merged_cells(ws, pivot_row, delta):
     from openpyxl.worksheet.cell_range import CellRange
@@ -332,8 +342,7 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
     bpjs_sheet = next((n for n in wb.sheetnames if n.strip().lower() == 'bpjs'), None)
     if bpjs_sheet:
         wb[bpjs_sheet]['C5'].value = periode_date
-    if pejabat_cfg:
-        replace_pejabat_in_workbook(wb, pejabat_cfg)
+    replace_pejabat_in_workbook(wb, pejabat_cfg or {})
 
     ws = wb['rekap_tpp']
     old_max_row  = ws.max_row
