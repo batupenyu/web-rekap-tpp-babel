@@ -483,6 +483,63 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
                         else:
                             cell.value = new_formula
 
+    # Sesuaikan jumlah baris, rumus/nilai tetap, Excel Table, dan hilangkan border pada sheet 'template'
+    tpl_sheet = next((n for n in wb.sheetnames if n.strip().lower() == 'template'), None)
+    if tpl_sheet:
+        ws_tpl = wb[tpl_sheet]
+        # Cari baris data pegawai pada sheet 'template' (baris ke-2 s.d. baris terakhir yang memiliki data/rumus)
+        tpl_data_rows = []
+        for r_t in range(2, ws_tpl.max_row + 1):
+            has_val = any(ws_tpl.cell(row=r_t, column=c_t).value is not None for c_t in range(1, min(ws_tpl.max_column + 1, 20)))
+            if has_val:
+                tpl_data_rows.append(r_t)
+            elif tpl_data_rows:
+                break
+
+        if tpl_data_rows:
+            first_tpl_r = tpl_data_rows[0]
+            last_tpl_r  = tpl_data_rows[-1]
+            curr_tpl_cnt = last_tpl_r - first_tpl_r + 1
+            target_cnt   = len(rows)
+            max_tpl_c    = ws_tpl.max_column
+
+            if target_cnt < curr_tpl_cnt:
+                del_s = first_tpl_r + target_cnt
+                for r_d in range(del_s, last_tpl_r + 1):
+                    for c_d in range(1, max_tpl_c + 1):
+                        ws_tpl.cell(row=r_d, column=c_d).value = None
+            elif target_cnt > curr_tpl_cnt:
+                # Salin nilai statis (2, 0, 1, 120, Sumsel Babel, dll.) & terjemahkan rumus dari first_tpl_r ke baris baru
+                for offset in range(curr_tpl_cnt, target_cnt):
+                    dst_r = first_tpl_r + offset
+                    for c_t in range(1, max_tpl_c + 1):
+                        src_c = ws_tpl.cell(row=first_tpl_r, column=c_t)
+                        dst_c = ws_tpl.cell(row=dst_r, column=c_t)
+                        dst_c.font = copy(src_c.font)
+                        dst_c.fill = copy(src_c.fill)
+                        dst_c.alignment = copy(src_c.alignment)
+                        dst_c.number_format = src_c.number_format
+                        v_src = src_c.value
+                        if isinstance(v_src, str) and v_src.startswith('='):
+                            try:
+                                dst_c.value = Translator(v_src, origin=src_c.coordinate).translate_formula(dst_c.coordinate)
+                            except Exception:
+                                dst_c.value = v_src
+                        else:
+                            dst_c.value = v_src
+
+            # Update rentang Excel Table pada sheet 'template' jika ada
+            final_tpl_end = max(first_tpl_r, first_tpl_r + target_cnt - 1)
+            if ws_tpl.tables:
+                for tbl in ws_tpl.tables.values():
+                    tbl.ref = re.sub(r'(\d+)$', str(final_tpl_end), tbl.ref)
+
+        # Hilangkan seluruh garis border pada sheet 'template'
+        no_bdr = openpyxl.styles.Border()
+        for r_b in range(1, ws_tpl.max_row + 1):
+            for c_b in range(1, ws_tpl.max_column + 1):
+                ws_tpl.cell(row=r_b, column=c_b).border = no_bdr
+
     # Set cell B47 (dan seluruh area tanda tangan bawah) pada sheet 'bpjs' menjadi normal (wrap_text = False)
     if bpjs_sheet:
         ws_bpjs = wb[bpjs_sheet]
