@@ -171,52 +171,52 @@ def adjust_report_sheets(wb, target_count):
     if target_count <= 0:
         return
 
-    rekap_ref_re = re.compile(r"rekap_tpp!\$?[A-Z]+\$?(\d+)", re.IGNORECASE)
-
     for sname in wb.sheetnames:
         if sname.strip().lower() == 'rekap_tpp':
             continue
         ws = wb[sname]
 
-        mapped_rows = []
+        # Deteksi baris data pegawai pada sheet cetak:
+        # Ciri: memiliki rumus yang mengandung "NIP tidak ditemukan" atau referensi ke rekap_tpp / ROW()
+        data_rows = []
         for r in range(1, ws.max_row + 1):
-            row_rekap_idx = None
-            for c in range(1, ws.max_column + 1):
+            has_emp_formula = False
+            for c in range(1, min(ws.max_column + 1, 15)):
                 val = ws.cell(row=r, column=c).value
                 if isinstance(val, str) and val.startswith('='):
-                    m = rekap_ref_re.search(val)
-                    if m:
-                        idx_num = int(m.group(1))
-                        if idx_num >= 2:
-                            row_rekap_idx = idx_num
-                            break
-            if row_rekap_idx is not None:
-                mapped_rows.append((r, row_rekap_idx))
+                    v_up = val.upper()
+                    if ("NIP TIDAK DITEMUKAN" in v_up or "REKAP_TPP" in v_up or "INDEX(" in v_up or "VLOOKUP(" in v_up) and "SUM(" not in v_up:
+                        has_emp_formula = True
+                        break
+            if has_emp_formula:
+                data_rows.append(r)
 
-        if len(mapped_rows) < 2:
+        if len(data_rows) < 2:
             continue
 
-        first_sheet_row = mapped_rows[0][0]
-        last_sheet_row  = mapped_rows[-1][0]
+        first_sheet_row = data_rows[0]
+        last_sheet_row  = data_rows[-1]
         template_count  = last_sheet_row - first_sheet_row + 1
 
         if target_count < template_count:
-            del_start = first_sheet_row + target_count
+            del_start  = first_sheet_row + target_count
             del_amount = template_count - target_count
             ws.delete_rows(del_start, amount=del_amount)
 
+            # Perbarui rumus SUM di baris TOTAL dan di bawahnya
+            new_end = del_start - 1
             for r in range(del_start, ws.max_row + 1):
                 for c in range(1, ws.max_column + 1):
                     val = ws.cell(row=r, column=c).value
                     if isinstance(val, str) and val.startswith('='):
                         ws.cell(row=r, column=c).value = re.sub(
                             rf'(:\$?[A-Z]+\$?){last_sheet_row}\b',
-                            rf'\g<1>{del_start - 1}',
+                            rf'\g<1>{new_end}',
                             val
                         )
 
         elif target_count > template_count:
-            ins_start = last_sheet_row + 1
+            ins_start  = last_sheet_row + 1
             ins_amount = target_count - template_count
             ws.insert_rows(ins_start, amount=ins_amount)
 
@@ -237,20 +237,20 @@ def adjust_report_sheets(wb, target_count):
                     elif c == 1 and isinstance(val, (int, float)):
                         dst_cell.value = int(val) + offset + 1
 
-            new_end_row = last_sheet_row + ins_amount
-            for r in range(new_end_row + 1, ws.max_row + 1):
+            new_end = last_sheet_row + ins_amount
+            for r in range(new_end + 1, ws.max_row + 1):
                 for c in range(1, ws.max_column + 1):
                     val = ws.cell(row=r, column=c).value
                     if isinstance(val, str) and val.startswith('='):
                         ws.cell(row=r, column=c).value = re.sub(
                             rf'(:\$?[A-Z]+\$?){last_sheet_row}\b',
-                            rf'\g<1>{new_end_row}',
+                            rf'\g<1>{new_end}',
                             val
                         )
 
 def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None):
+    import re
     from copy import copy
-    from openpyxl.utils import get_column_letter
     from openpyxl.formula.translate import Translator
 
     wb = openpyxl.load_workbook(template_path, keep_vba=True)
@@ -261,11 +261,11 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None)
         replace_pejabat_in_workbook(wb, pejabat_cfg)
 
     ws = wb['rekap_tpp']
-    old_max_row = ws.max_row
-    max_col = max(ws.max_column, 24)
+    old_max_row  = ws.max_row
+    max_col      = max(ws.max_column, 24)
     new_last_row = max(2, 1 + len(rows))
 
-    row2_styles = {}
+    row2_styles   = {}
     row2_formulas = {}
     for c in range(1, max_col + 1):
         cell2 = ws.cell(row=2, column=c)
@@ -311,13 +311,12 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None)
                 cell_del.value = None
                 cell_del.border = openpyxl.styles.Border()
 
+    # Pertahankan huruf kolom asli Excel Table, hanya perbarui nomor baris akhirnya
     if ws.tables:
-        end_col_letter = get_column_letter(max_col)
         for tbl in ws.tables.values():
-            tbl.ref = f"A1:{end_col_letter}{new_last_row}"
+            tbl.ref = re.sub(r'(\d+)$', str(new_last_row), tbl.ref)
 
     adjust_report_sheets(wb, len(rows))
-
     wb.save(output_path)
 
 col_logo, col_judul = st.columns([1, 11], vertical_alignment="center")
