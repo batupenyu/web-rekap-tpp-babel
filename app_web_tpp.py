@@ -241,12 +241,18 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
                             )
 
         data_rows = []
+        is_skema = 'skema' in sname.strip().lower()
         for r in range(1, ws.max_row + 1):
-            for c in range(1, min(ws.max_column + 1, 15)):
+            for c in range(1, min(ws.max_column + 1, 25)):
                 val = ws.cell(row=r, column=c).value
                 if isinstance(val, str) and val.startswith('='):
                     v_up = val.upper()
-                    if ("NIP TIDAK DITEMUKAN" in v_up or "REKAP_TPP" in v_up or "VLOOKUP(" in v_up) and "SUM(" not in v_up:
+                    if "SUM(" not in v_up and (
+                        "NIP TIDAK DITEMUKAN" in v_up
+                        or "REKAP_TPP" in v_up
+                        or "VLOOKUP(" in v_up
+                        or (is_skema and "BPJS!" in v_up)
+                    ):
                         data_rows.append(r)
                         break
 
