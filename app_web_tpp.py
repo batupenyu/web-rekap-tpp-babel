@@ -395,7 +395,7 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
             if st_cfg:
                 c.font = copy(st_cfg['font'])
                 c.fill = copy(st_cfg['fill'])
-                c.border = copy(st_cfg['border'])
+                c.border = openpyxl.styles.Border()
                 c.alignment = copy(st_cfg['alignment'])
                 c.number_format = '@' if col_idx in (1, 4, 5, 21) else st_cfg['number_format']
             elif col_idx in (1, 4, 5, 21):
@@ -418,6 +418,12 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
                 cell_del = ws.cell(row=r_del, column=c_del)
                 cell_del.value = None
                 cell_del.border = openpyxl.styles.Border()
+
+    # Hilangkan seluruh border pada sheet 'rekap_tpp'
+    no_border = openpyxl.styles.Border()
+    for r_b in range(1, ws.max_row + 1):
+        for c_b in range(1, max_col + 1):
+            ws.cell(row=r_b, column=c_b).border = no_border
 
     # Pertahankan huruf kolom asli Excel Table, hanya perbarui nomor baris akhirnya
     if ws.tables:
@@ -454,7 +460,7 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
         ws_skl['E8'].value = f"=bpjs!M{bpjs_tot_r}"
         ws_skl['F8'].value = f"=bpjs!L{bpjs_tot_r}"
 
-    # Perbarui referensi 'daftar nominatif'!G39 pada seluruh sel sheet 'sptjm'
+    # Perbarui referensi 'daftar nominatif'!G39 pada seluruh sel sheet 'sptjm' (termasuk ArrayFormula)
     sptjm_sheet = next((n for n in wb.sheetnames if 'sptjm' in n.strip().lower()), None)
     if sptjm_sheet:
         ws_sptjm = wb[sptjm_sheet]
@@ -462,15 +468,20 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
         for row_cells in ws_sptjm.iter_rows():
             for cell in row_cells:
                 val = cell.value
-                if isinstance(val, str) and 'nominatif' in val.lower():
-                    new_val = re.sub(
-                        r"""(nominatif['"]?!\$?[A-Z]+\$?)\d+""",
+                is_arr = hasattr(val, 'text')
+                formula_str = val.text if is_arr else (val if isinstance(val, str) else None)
+                if formula_str and ('terbilang' in formula_str.lower() or 'nominatif' in formula_str.lower()):
+                    new_formula = re.sub(
+                        r"([!'\"]?\$?G\$?)\d+",
                         rf"\g<1>{dn_tot_r_sptjm}",
-                        val,
+                        formula_str,
                         flags=re.IGNORECASE
                     )
-                    if new_val != val:
-                        cell.value = new_val
+                    if new_formula != formula_str:
+                        if is_arr:
+                            val.text = new_formula
+                        else:
+                            cell.value = new_formula
 
     # Set cell B47 (dan seluruh area tanda tangan bawah) pada sheet 'bpjs' menjadi normal (wrap_text = False)
     if bpjs_sheet:
