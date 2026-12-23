@@ -125,7 +125,6 @@ def parse_kawin(status_raw, jmlh, jiwa):
     return st_text, anak, ka_text, istri
 
 def replace_pejabat_in_workbook(wb, pejabat_cfg=None, periode_date=None):
-    from copy import copy
     pejabat_cfg = pejabat_cfg or {}
     ks_nama  = pejabat_cfg.get("ks_nama", "").strip() or "DR. H. Wahyudi Himawan, S.Si, MT"
     ks_nip   = pejabat_cfg.get("ks_nip", "").strip() or "19710723200312 1 001"
@@ -139,14 +138,17 @@ def replace_pejabat_in_workbook(wb, pejabat_cfg=None, periode_date=None):
     ks_nip_fmt  = ks_nip if ks_nip.upper().startswith("NIP") else f"NIP. {ks_nip}"
     bnd_nip_fmt = bnd_nip if bnd_nip.upper().startswith("NIP") else f"NIP.{bnd_nip}"
 
-    for sname in wb.sheetnames:
-        if sname.strip().lower() in ('rekap_tpp', 'sptjm'):
-            continue
-        ws = wb[sname]
+    target_sheets = ["rekap nominatif etukin", "daftar nominatif", "rekap per sekolah"]
 
-        # Cari baris nama KPA ("Wahyudi" / "Syahryanto") atau "Bendahara Pengeluaran" sebagai jangkar pasti
-        nama_row, kpa_col, bnd_col = None, None, None
-        bend_title_row = None
+    for sname in wb.sheetnames:
+        sname_low = sname.strip().lower()
+        if sname_low in ('rekap_tpp', 'sptjm'):
+            continue
+        if not any(t in sname_low for t in target_sheets):
+            continue
+
+        ws = wb[sname]
+        nama_row, kpa_col, bnd_col, bend_title_row = None, None, None, None
 
         for r in range(1, min(ws.max_row + 1, 150)):
             for c in range(1, ws.max_column + 1):
@@ -155,7 +157,7 @@ def replace_pejabat_in_workbook(wb, pejabat_cfg=None, periode_date=None):
                 if ("wahyudi" in v_low or "syahryanto" in v_low) and not val.startswith('='):
                     nama_row = r
                     kpa_col = c
-                if ("joko santoso" in v_low) and not val.startswith('='):
+                if "joko santoso" in v_low and not val.startswith('='):
                     bnd_col = c
                 if "bendahara pengeluaran" in v_low and not val.startswith('='):
                     bend_title_row = r
@@ -163,29 +165,32 @@ def replace_pejabat_in_workbook(wb, pejabat_cfg=None, periode_date=None):
                         bnd_col = c
 
         if nama_row is not None and kpa_col is not None:
-            # Baris jabatan atas selalu 6 atau 7 baris di atas baris nama KPA
             top_row = (bend_title_row - 1) if bend_title_row else (nama_row - 7)
             if top_row < 1:
                 top_row = max(1, nama_row - 7)
             if bnd_col is None:
                 bnd_col = max(kpa_col + 4, 6)
 
-            # Unmerge sel-sel di baris top_row s.d. top_row + 2 agar 3 baris jabatan tidak terpotong/tertimpa
+            # Bersihkan seluruh nilai 0 di area blok tanda tangan (top_row - 1 s.d. nama_row + 1)
+            for r_c in range(max(1, top_row - 1), min(ws.max_row + 1, nama_row + 2)):
+                for c_c in range(1, ws.max_column + 1):
+                    v_c = ws.cell(row=r_c, column=c_c).value
+                    if v_c == 0:
+                        ws.cell(row=r_c, column=c_c).value = None
+
+            # Unmerge baris top_row s.d. top_row + 2 agar 3 baris jabatan tidak tertutup
             for rng in list(ws.merged_cells.ranges):
                 if rng.min_row >= top_row and rng.max_row <= top_row + 2:
                     ws.unmerge_cells(str(rng))
 
-            # Tulis lengkap 3 baris jabatan KPA (Kiri)
             ws.cell(row=top_row,     column=kpa_col).value = "Kuasa Pengguna Anggaran"
             ws.cell(row=top_row + 1, column=kpa_col).value = "Cabang Dinas Pendidikan Wilayah I"
             ws.cell(row=top_row + 2, column=kpa_col).value = "Provinsi Kepulauan Bangka Belitung"
 
-            # Tulis lengkap Tanggal & Jabatan Bendahara (Kanan)
             ws.cell(row=top_row,     column=bnd_col).value = tgl_kanan
             ws.cell(row=top_row + 1, column=bnd_col).value = "Bendahara Pengeluaran Pembantu,"
             ws.cell(row=top_row + 2, column=bnd_col).value = None
 
-            # Tulis Nama & NIP KPA (Kiri) dan Bendahara (Kanan)
             ws.cell(row=nama_row,     column=kpa_col).value = ks_nama
             ws.cell(row=nama_row + 1, column=kpa_col).value = ks_nip_fmt
 
@@ -619,6 +624,7 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
                 cell_after = ws_bpjs.cell(row=r_edge, column=c_ext)
                 cell_after.border = openpyxl.styles.Border()
 
+    replace_pejabat_in_workbook(wb, pejabat_cfg or {}, periode_date)
     wb.save(output_path)
 
 col_logo, col_judul = st.columns([1, 11], vertical_alignment="center")
