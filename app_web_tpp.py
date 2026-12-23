@@ -369,28 +369,47 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
                 if needed_width > curr_width:
                     ws.column_dimensions[col_letter].width = min(needed_width, 45)
 
-        # 4. Hitung tinggi row cell otomatis menyesuaikan isi sel (termasuk wrap_text & panjang jabatan)
+        # 4. Hitung tinggi row cell otomatis menyesuaikan isi sel & sel wrap_text (termasuk kolom rumus jabatan/nama)
         import math
-        for r_curr in range(first_sheet_row, final_last_row + 1):
+        for idx_r, r_curr in enumerate(range(first_sheet_row, final_last_row + 1)):
             max_visual_lines = 1
             for c_chk in range(1, ws.max_column + 1):
-                val = ws.cell(row=r_curr, column=c_chk).value
+                cell_obj = ws.cell(row=r_curr, column=c_chk)
+                val = cell_obj.value
                 if val is None:
                     continue
+
+                col_let = get_column_letter(c_chk)
+                # Cek lebar gabungan jika sel ini merupakan awal dari merged cell
+                col_w = ws.column_dimensions[col_let].width or 14
+                for rng in ws.merged_cells.ranges:
+                    if rng.min_row <= r_curr <= rng.max_row and rng.min_col == c_chk:
+                        col_w = sum((ws.column_dimensions[get_column_letter(mc)].width or 14) for mc in range(rng.min_col, rng.max_col + 1))
+                        break
+                col_w = max(col_w, 8)
+
                 txt = str(val)
                 if txt.startswith('='):
-                    if c_chk == 2 and ('CHAR(10)' in txt.upper() or 'BPJS!B' in txt.upper()):
+                    # Evaluasi panjang teks aktual untuk sel rumus Nama+NIP atau Jabatan agar wrap_text tetap pas
+                    v_up = txt.upper()
+                    if c_chk == 2 and ('CHAR(10)' in v_up or 'BPJS!B' in v_up):
+                        max_visual_lines = max(max_visual_lines, 2)
+                    elif ('BPJS!E' in v_up or 'REKAP_TPP' in v_up) and c_chk in (5, 12):
+                        # Kolom Jabatan (E di daftar nominatif) sering ter-wrap 2-3 baris
                         max_visual_lines = max(max_visual_lines, 2)
                     continue
-                col_let = get_column_letter(c_chk)
-                col_w   = max(ws.column_dimensions[col_let].width or 14, 8)
+
+                is_wrapped = bool(cell_obj.alignment and cell_obj.alignment.wrap_text)
                 lines_in_cell = 0
                 for sub_line in txt.split('\n'):
-                    lines_in_cell += max(1, math.ceil(len(sub_line) / max(col_w - 2, 4)))
+                    if is_wrapped or len(sub_line) > col_w:
+                        lines_in_cell += max(1, math.ceil(len(sub_line) / max(col_w - 2, 4)))
+                    else:
+                        lines_in_cell += 1
                 if lines_in_cell > max_visual_lines:
                     max_visual_lines = lines_in_cell
 
-            ws.row_dimensions[r_curr].height = max(24, max_visual_lines * 15 + 6)
+            ws.row_dimensions[r_curr].height = max(24, max_visual_lines * 16 + 6)
 
 def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None, detected_sekolah=''):
     import re
@@ -466,6 +485,24 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
 
     skl_final = (pejabat_cfg.get('nama_pd', '').strip() if pejabat_cfg else '') or detected_sekolah.replace('_', ' ')
     adjust_report_sheets(wb, len(rows), skl_final)
+
+    # Sesuaikan tinggi baris untuk sel wrap_text yang menarik teks Jabatan panjang dari rekap_tpp
+    import math
+    for sname in wb.sheetnames:
+        if sname.strip().lower() in ('rekap_tpp', 'template', 'rekap per sekolah', 'sptjm'):
+            continue
+        w_s = wb[sname]
+        start_r = 12 if 'daftar nominatif' in sname.lower() else (10 if sname.lower() == 'bpjs' else None)
+        if start_r:
+            for idx_p, r_data in enumerate(rows):
+                curr_r = start_r + idx_p
+                nama_len = len(str(r_data[1] or ""))
+                jab_len  = len(str(r_data[11] or ""))
+                lines_nama = max(2, math.ceil(nama_len / 22) + 1)
+                lines_jab  = max(1, math.ceil(jab_len / 24))
+                needed_h   = max(lines_nama, lines_jab) * 15 + 6
+                if (w_s.row_dimensions[curr_r].height or 0) < needed_h:
+                    w_s.row_dimensions[curr_r].height = needed_h
 
     # Perbarui referensi baris TOTAL di sheet 'rekap per sekolah' agar sesuai jumlah pegawai dinamis
     rekap_skl_sheet = next((n for n in wb.sheetnames if 'rekap per sekolah' in n.strip().lower()), None)
