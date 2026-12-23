@@ -140,7 +140,7 @@ def replace_pejabat_in_workbook(wb, pejabat_cfg=None, periode_date=None):
     bnd_nip_fmt = bnd_nip if bnd_nip.upper().startswith("NIP") else f"NIP.{bnd_nip}"
 
     for sname in wb.sheetnames:
-        if sname.strip().lower() == 'rekap_tpp':
+        if sname.strip().lower() in ('rekap_tpp', 'sptjm'):
             continue
         ws = wb[sname]
 
@@ -459,18 +459,18 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
     if sptjm_sheet:
         ws_sptjm = wb[sptjm_sheet]
         dn_tot_r_sptjm = dn_tot_r if 'dn_tot_r' in locals() else (12 + len(rows))
-        for r in range(1, ws_sptjm.max_row + 1):
-            for c in range(1, ws_sptjm.max_column + 1):
-                val = ws_sptjm.cell(row=r, column=c).value
-                if isinstance(val, str) and 'daftar' in val.lower() and 'nominatif' in val.lower():
+        for row_cells in ws_sptjm.iter_rows():
+            for cell in row_cells:
+                val = cell.value
+                if isinstance(val, str) and 'nominatif' in val.lower():
                     new_val = re.sub(
-                        r"""(['"]?daftar[_\s]nominatif['"]?!\$?[A-Z]+\$?)\d+""",
+                        r"(nominatif['"]?!\$?[A-Z]+\$?)\d+",
                         rf"\g<1>{dn_tot_r_sptjm}",
                         val,
                         flags=re.IGNORECASE
                     )
                     if new_val != val:
-                        ws_sptjm.cell(row=r, column=c).value = new_val
+                        cell.value = new_val
 
     # Set cell B47 (dan seluruh area tanda tangan bawah) pada sheet 'bpjs' menjadi normal (wrap_text = False)
     if bpjs_sheet:
