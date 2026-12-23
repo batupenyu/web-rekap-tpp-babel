@@ -163,7 +163,7 @@ def replace_pejabat_in_workbook(wb, pejabat_cfg):
                 if new_val != val:
                     ws.cell(row=r, column=c).value = new_val
 
-def adjust_report_sheets(wb, target_count):
+def adjust_report_sheets(wb, target_count, sekolah_label=""):
     import re
     from copy import copy
     from openpyxl.formula.translate import Translator
@@ -175,6 +175,20 @@ def adjust_report_sheets(wb, target_count):
         if sname.strip().lower() == 'rekap_tpp':
             continue
         ws = wb[sname]
+
+        # Ganti teks hardcoded SMK NEGERI 1 KOBA / SMKN 1 KOBA di seluruh sel sheet cetak jika sekolah_label tersedia
+        if sekolah_label:
+            for r in range(1, ws.max_row + 1):
+                for c in range(1, ws.max_column + 1):
+                    val = ws.cell(row=r, column=c).value
+                    if isinstance(val, str) and not val.startswith('='):
+                        if re.search(r'SMK\s*(?:NEGERI|N)\s*1\s*KOBA', val, re.IGNORECASE):
+                            ws.cell(row=r, column=c).value = re.sub(
+                                r'SMK\s*(?:NEGERI|N)\s*1\s*KOBA',
+                                sekolah_label,
+                                val,
+                                flags=re.IGNORECASE
+                            )
 
         data_rows = []
         for r in range(1, ws.max_row + 1):
@@ -192,6 +206,7 @@ def adjust_report_sheets(wb, target_count):
         first_sheet_row = data_rows[0]
         last_sheet_row  = data_rows[-1]
         template_count  = last_sheet_row - first_sheet_row + 1
+        src_height      = ws.row_dimensions[last_sheet_row].height or 28
 
         if target_count < template_count:
             del_start  = first_sheet_row + target_count
@@ -214,6 +229,9 @@ def adjust_report_sheets(wb, target_count):
             max_c = ws.max_column
             for offset in range(ins_amount):
                 curr_r = ins_start + offset
+                # 1. Samakan tinggi baris agar Nama + NIP tidak terpotong
+                ws.row_dimensions[curr_r].height = max(src_height, 28)
+
                 for c in range(1, max_c + 1):
                     src_cell = ws.cell(row=last_sheet_row, column=c)
                     dst_cell = ws.cell(row=curr_r, column=c)
@@ -228,8 +246,9 @@ def adjust_report_sheets(wb, target_count):
                             dst_cell.value = Translator(val, origin=src_cell.coordinate).translate_formula(dst_cell.coordinate)
                         except Exception:
                             dst_cell.value = val
-                    elif c == 1 and isinstance(val, (int, float)):
-                        dst_cell.value = int(val) + offset + 1
+                    elif isinstance(val, str) and val.strip():
+                        # Salin teks statis seperti nama sekolah di kolom paling kanan
+                        dst_cell.value = val
 
             new_end = last_sheet_row + ins_amount
             for r in range(new_end + 1, ws.max_row + 1):
@@ -239,7 +258,16 @@ def adjust_report_sheets(wb, target_count):
                         val = re.sub(rf'(:\$?[A-Z]+\$?){last_sheet_row}\b', rf'\g<1>{new_end}', val)
                         ws.cell(row=r, column=c).value = val
 
-def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None):
+        # 2. Pastikan seluruh nomor urut di Kolom A (1 s.d. target_count) terisi rapi
+        final_last_row = first_sheet_row + target_count - 1
+        for idx_no, r_curr in enumerate(range(first_sheet_row, final_last_row + 1), start=1):
+            c_no = ws.cell(row=r_curr, column=1)
+            if not (isinstance(c_no.value, str) and c_no.value.startswith('=')):
+                c_no.value = idx_no
+            if (ws.row_dimensions[r_curr].height or 0) < 26:
+                ws.row_dimensions[r_curr].height = max(src_height, 28)
+
+def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None, detected_sekolah=''):
     import re
     from copy import copy
     from openpyxl.formula.translate import Translator
@@ -307,7 +335,8 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None)
         for tbl in ws.tables.values():
             tbl.ref = re.sub(r'(\d+)$', str(new_last_row), tbl.ref)
 
-    adjust_report_sheets(wb, len(rows))
+    skl_final = (pejabat_cfg.get('nama_pd', '').strip() if pejabat_cfg else '') or detected_sekolah.replace('_', ' ')
+    adjust_report_sheets(wb, len(rows), skl_final)
 
     # Set cell B10 (Nama & NIP) dan C10 (NIP) pada sheet 'bpjs' langsung dari 'rekap_tpp'
     if bpjs_sheet and len(rows) > 0:
@@ -444,8 +473,8 @@ if proses_btn:
             out_pns = os.path.join(WORK_DIR, f"TPP_PNS_{nama_skl}_{periode_str}.xlsm")
             out_p3k = os.path.join(WORK_DIR, f"TPP_P3K_{nama_skl}_{periode_str}.xlsm")
             pejabat_cfg = {"nama_pd": nama_pd, "wilayah": wilayah, "ks_nama": ks_nama, "ks_nip": ks_nip, "bnd_nama": bnd_nama, "bnd_nip": bnd_nip}
-            write_xlsm(tpl_pns, out_pns, pns_rows, periode_date, pejabat_cfg)
-            write_xlsm(tpl_p3k, out_p3k, p3k_rows, periode_date, pejabat_cfg)
+            write_xlsm(tpl_pns, out_pns, pns_rows, periode_date, pejabat_cfg, nama_skl)
+            write_xlsm(tpl_p3k, out_p3k, p3k_rows, periode_date, pejabat_cfg, nama_skl)
 
             st.session_state["hasil"] = {
                 "sekolah": nama_skl.replace("_", " "), "periode": periode_str,
