@@ -454,6 +454,35 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
         ws_skl['E8'].value = f"=bpjs!M{bpjs_tot_r}"
         ws_skl['F8'].value = f"=bpjs!L{bpjs_tot_r}"
 
+    # Perbarui referensi 'daftar nominatif'!G39 pada seluruh sel sheet 'sptjm'
+    sptjm_sheet = next((n for n in wb.sheetnames if 'sptjm' in n.strip().lower()), None)
+    if sptjm_sheet:
+        ws_sptjm = wb[sptjm_sheet]
+        dn_tot_r_sptjm = dn_tot_r if 'dn_tot_r' in locals() else (12 + len(rows))
+        for r in range(1, ws_sptjm.max_row + 1):
+            for c in range(1, ws_sptjm.max_column + 1):
+                val = ws_sptjm.cell(row=r, column=c).value
+                if isinstance(val, str) and 'daftar' in val.lower() and 'nominatif' in val.lower():
+                    new_val = re.sub(
+                        r"(['"]?daftar[_\s]nominatif['"]?!\$?[A-Z]+\$?)\d+",
+                        rf"\g<1>{dn_tot_r_sptjm}",
+                        val,
+                        flags=re.IGNORECASE
+                    )
+                    if new_val != val:
+                        ws_sptjm.cell(row=r, column=c).value = new_val
+
+    # Set cell B47 (dan seluruh area tanda tangan bawah) pada sheet 'bpjs' menjadi normal (wrap_text = False)
+    if bpjs_sheet:
+        ws_bpjs = wb[bpjs_sheet]
+        for r_norm in range(38, min(ws_bpjs.max_row + 1, 80)):
+            for c_norm in range(1, min(ws_bpjs.max_column + 1, 20)):
+                cell_t = ws_bpjs.cell(row=r_norm, column=c_norm)
+                if cell_t.value is not None or r_norm == 47:
+                    al_norm = copy(cell_t.alignment) if cell_t.alignment else openpyxl.styles.Alignment()
+                    al_norm.wrap_text = False
+                    cell_t.alignment = al_norm
+
     # Set cell B10 (Nama & NIP) dan C10 (NIP) pada sheet 'bpjs' langsung dari 'rekap_tpp'
     if bpjs_sheet and len(rows) > 0:
         ws_bpjs = wb[bpjs_sheet]
