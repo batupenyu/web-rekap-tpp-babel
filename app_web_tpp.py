@@ -163,6 +163,91 @@ def replace_pejabat_in_workbook(wb, pejabat_cfg):
                 if new_val != val:
                     ws.cell(row=r, column=c).value = new_val
 
+def adjust_report_sheets(wb, target_count):
+    import re
+    from copy import copy
+    from openpyxl.formula.translate import Translator
+
+    if target_count <= 0:
+        return
+
+    rekap_ref_re = re.compile(r"rekap_tpp!\$?[A-Z]+\$?(\d+)", re.IGNORECASE)
+
+    for sname in wb.sheetnames:
+        if sname.strip().lower() == 'rekap_tpp':
+            continue
+        ws = wb[sname]
+
+        mapped_rows = []
+        for r in range(1, ws.max_row + 1):
+            row_rekap_idx = None
+            for c in range(1, ws.max_column + 1):
+                val = ws.cell(row=r, column=c).value
+                if isinstance(val, str) and val.startswith('='):
+                    m = rekap_ref_re.search(val)
+                    if m:
+                        idx_num = int(m.group(1))
+                        if idx_num >= 2:
+                            row_rekap_idx = idx_num
+                            break
+            if row_rekap_idx is not None:
+                mapped_rows.append((r, row_rekap_idx))
+
+        if len(mapped_rows) < 2:
+            continue
+
+        first_sheet_row = mapped_rows[0][0]
+        last_sheet_row  = mapped_rows[-1][0]
+        template_count  = last_sheet_row - first_sheet_row + 1
+
+        if target_count < template_count:
+            del_start = first_sheet_row + target_count
+            del_amount = template_count - target_count
+            ws.delete_rows(del_start, amount=del_amount)
+
+            for r in range(del_start, ws.max_row + 1):
+                for c in range(1, ws.max_column + 1):
+                    val = ws.cell(row=r, column=c).value
+                    if isinstance(val, str) and val.startswith('='):
+                        ws.cell(row=r, column=c).value = re.sub(
+                            rf'(:\$?[A-Z]+\$?){last_sheet_row}\b',
+                            rf'\g<1>{del_start - 1}',
+                            val
+                        )
+
+        elif target_count > template_count:
+            ins_start = last_sheet_row + 1
+            ins_amount = target_count - template_count
+            ws.insert_rows(ins_start, amount=ins_amount)
+
+            max_c = ws.max_column
+            for offset in range(ins_amount):
+                curr_r = ins_start + offset
+                for c in range(1, max_c + 1):
+                    src_cell = ws.cell(row=last_sheet_row, column=c)
+                    dst_cell = ws.cell(row=curr_r, column=c)
+                    dst_cell.font = copy(src_cell.font)
+                    dst_cell.fill = copy(src_cell.fill)
+                    dst_cell.border = copy(src_cell.border)
+                    dst_cell.alignment = copy(src_cell.alignment)
+                    dst_cell.number_format = src_cell.number_format
+                    val = src_cell.value
+                    if isinstance(val, str) and val.startswith('='):
+                        dst_cell.value = Translator(val, origin=src_cell.coordinate).translate_formula(dst_cell.coordinate)
+                    elif c == 1 and isinstance(val, (int, float)):
+                        dst_cell.value = int(val) + offset + 1
+
+            new_end_row = last_sheet_row + ins_amount
+            for r in range(new_end_row + 1, ws.max_row + 1):
+                for c in range(1, ws.max_column + 1):
+                    val = ws.cell(row=r, column=c).value
+                    if isinstance(val, str) and val.startswith('='):
+                        ws.cell(row=r, column=c).value = re.sub(
+                            rf'(:\$?[A-Z]+\$?){last_sheet_row}\b',
+                            rf'\g<1>{new_end_row}',
+                            val
+                        )
+
 def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None):
     from copy import copy
     from openpyxl.utils import get_column_letter
@@ -180,7 +265,6 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None)
     max_col = max(ws.max_column, 24)
     new_last_row = max(2, 1 + len(rows))
 
-    # Simpan template gaya & rumus tambahan (jika ada kolom rumus setelah kolom 24) dari baris 2
     row2_styles = {}
     row2_formulas = {}
     for c in range(1, max_col + 1):
@@ -195,7 +279,6 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None)
         if c > 24 and isinstance(cell2.value, str) and cell2.value.startswith('='):
             row2_formulas[c] = (cell2.coordinate, cell2.value)
 
-    # 1. Tulis data pegawai baru & terapkan style/rumus dinamis
     for idx, r_vals in enumerate(rows):
         row_num = 2 + idx
         for col_idx, val in enumerate(r_vals, start=1):
@@ -210,7 +293,6 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None)
             elif col_idx in (1, 4, 5, 21):
                 c.number_format = '@'
 
-        # Salin rumus tambahan di sebelah kanan kolom 24 (jika ada di template)
         for col_idx, (orig_coord, orig_formula) in row2_formulas.items():
             c = ws.cell(row=row_num, column=col_idx)
             c.value = Translator(orig_formula, origin=orig_coord).translate_formula(c.coordinate)
@@ -222,7 +304,6 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None)
                 c.alignment = copy(st_cfg['alignment'])
                 c.number_format = st_cfg['number_format']
 
-    # 2. Bersihkan sisa baris lama jika jumlah pegawai sekolah lebih sedikit dari template
     if old_max_row > new_last_row:
         for r_del in range(new_last_row + 1, old_max_row + 1):
             for c_del in range(1, max_col + 1):
@@ -230,11 +311,12 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None)
                 cell_del.value = None
                 cell_del.border = openpyxl.styles.Border()
 
-    # 3. Sesuaikan rentang Excel Table (table1/table2) di sheet rekap_tpp secara otomatis
     if ws.tables:
         end_col_letter = get_column_letter(max_col)
         for tbl in ws.tables.values():
             tbl.ref = f"A1:{end_col_letter}{new_last_row}"
+
+    adjust_report_sheets(wb, len(rows))
 
     wb.save(output_path)
 
