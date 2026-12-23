@@ -583,13 +583,12 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
             if rng.min_row <= 10 <= rng.max_row and rng.min_col <= last_table_col <= rng.max_col:
                 last_table_col = max(last_table_col, rng.max_col)
 
-        # Gunakan gaya garis kanan terluar dari baris 10 (header/baris pertama) secara seragam
-        outer_side = copy(ws_bpjs.cell(row=10, column=last_table_col).border.right)
-        if not outer_side or not outer_side.style:
-            outer_side = openpyxl.styles.Side(style='medium', color='000000')
+        # Samakan gaya garis kanan dengan baris header INSTANSI (baris 7/8) agar 100% seragam dari atas sampai bawah
+        hdr_side = copy(ws_bpjs.cell(row=8, column=last_table_col).border.right)
+        outer_side = hdr_side if (hdr_side and hdr_side.style) else openpyxl.styles.Side(style='thin', color='000000')
 
         total_bpjs_row = bpjs_tot_r if 'bpjs_tot_r' in locals() else (10 + len(rows))
-        for r_edge in range(8, total_bpjs_row + 1):
+        for r_edge in range(7, total_bpjs_row + 1):
             # Pastikan tidak ada garis kanan berlebih di kolom dalam sebelum batas terluar
             for c_in in range(last_table_col - 2, last_table_col):
                 if c_in >= 1:
