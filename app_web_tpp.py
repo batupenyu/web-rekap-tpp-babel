@@ -611,6 +611,30 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
             for c_b in range(1, ws_tpl.max_column + 1):
                 ws_tpl.cell(row=r_b, column=c_b).border = no_bdr
 
+    # Rapikan tinggi baris, lebar kolom, dan perataan teks pada sheet 'bank'
+    bank_sheet = next((n for n in wb.sheetnames if 'bank' in n.strip().lower()), None)
+    if bank_sheet:
+        ws_bank = wb[bank_sheet]
+        # Perlebar kolom B (Nama + NIP) dan kolom C (Nama Pemilik Rekening)
+        if (ws_bank.column_dimensions['B'].width or 0) < 32:
+            ws_bank.column_dimensions['B'].width = 32
+        if (ws_bank.column_dimensions['C'].width or 0) < 28:
+            ws_bank.column_dimensions['C'].width = 28
+
+        for r_bk in range(1, ws_bank.max_row + 1):
+            val_a = str(ws_bank.cell(row=r_bk, column=1).value or "").strip()
+            val_b = str(ws_bank.cell(row=r_bk, column=2).value or "").strip()
+            # Deteksi baris data pegawai (kolom A berupa nomor urut atau kolom B berisi rumus/nama)
+            if val_a.isdigit() or 'bpjs!b' in val_b.lower() or 'rekap_tpp!' in val_b.lower() or 'nip.' in val_b.lower():
+                ws_bank.row_dimensions[r_bk].height = 34
+                for c_bk in range(1, min(ws_bank.max_column + 1, 15)):
+                    cell_bk = ws_bank.cell(row=r_bk, column=c_bk)
+                    al_bk = copy(cell_bk.alignment) if cell_bk.alignment else openpyxl.styles.Alignment()
+                    al_bk.vertical = 'center'
+                    if c_bk in (2, 3):
+                        al_bk.wrap_text = True
+                    cell_bk.alignment = al_bk
+
     # Set cell B47 (dan seluruh area tanda tangan bawah) pada sheet 'bpjs' menjadi normal (wrap_text = False)
     if bpjs_sheet:
         ws_bpjs = wb[bpjs_sheet]
