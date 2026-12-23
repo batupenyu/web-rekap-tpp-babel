@@ -373,33 +373,48 @@ if proses_btn:
             periode_str, periode_date, nama_skl, tot_pdf_15 = get_pdf_info(perhitungan_files[0])
             nik_map = load_nik_map([WORK_DIR, DEFAULT_INPUT])
             p_map   = parse_perhitungan(perhitungan_files[0])
-            l3_list = parse_lembar3(lembar3_files[0])
+            l3_list = parse_lembar3(lembar3_files[0]) if lembar3_files else []
+            l3_map  = {x["NIP"]: x for x in l3_list}
             g_map   = parse_gaji_pdfs(active_dir)
+
+            master_pegawai = p_map.get("__LIST__", []) or l3_list
 
             tpl_pns = os.path.join(WORK_DIR, "custom_PNS.xlsm") if os.path.exists(os.path.join(WORK_DIR, "custom_PNS.xlsm")) else DEFAULT_TPL_PNS
             tpl_p3k = os.path.join(WORK_DIR, "custom_P3K.xlsm") if os.path.exists(os.path.join(WORK_DIR, "custom_P3K.xlsm")) else DEFAULT_TPL_P3K
 
             pns_rows, p3k_rows, all_records = [], [], []
-            for item in l3_list:
-                nip = item["NIP"]
-                p, g, nik = p_map.get(nip, {}), g_map.get(nip, {}), nik_map.get(nip, "")
+            for p_item in master_pegawai:
+                nip = p_item["NIP"]
+                l3  = l3_map.get(nip, {})
+                g   = g_map.get(nip, {})
+                nik = nik_map.get(nip, "")
+
+                nama_final = p_item.get("NAMA") or l3.get("NAMA", "")
+                gol_final  = p_item.get("GOL") or l3.get("GOL", "")
+                jab_final  = p_item.get("JABATAN") or l3.get("JABATAN", "")
+                kls_final  = int(p_item.get("KELAS") or l3.get("KELAS") or 0)
+                tpp_sblm   = float(p_item.get("BESARAN_TPP") or l3.get("BESARAN_TPP") or 0)
+                kol13      = float(p_item.get("POT_KINERJA_13") or 0)
+
                 tgl = g.get('Tanggal_Lahir') or f"{nip[6:8]}-{nip[4:6]}-{nip[0:4]}"
                 st_k, j_anak, k_anak, j_istri = parse_kawin(g.get('Status_Kawin', ''), g.get('JMLH', 0), g.get('JIWA', 0))
-                is_p3k = ('P3K' in g.get('Sumber', '').upper()) or ('PPPK' in g.get('Sumber', '').upper()) or ('(P3K)' in item['JABATAN'].upper()) or (item['GOL'] in ['V', 'VII', 'IX', 'X', 'XI']) or (len(nip) >= 14 and nip[12:14] == '21')
-                kol13 = float(p.get("POT_KINERJA_13") or 0)
+                is_p3k = ('P3K' in g.get('Sumber', '').upper()) or ('PPPK' in g.get('Sumber', '').upper()) or ('(P3K)' in jab_final.upper()) or (gol_final in ['V', 'VII', 'IX', 'X', 'XI']) or (len(nip) >= 14 and nip[12:14] == '21')
+
+                # Jika lembar3 tidak tersedia untuk pegawai ini, isi Beban Kerja dengan Besaran TPP agar tidak nol
+                beban_k = float(l3.get("BEBAN_KERJA") if l3 else tpp_sblm)
                 row = [
-                    nip, item["NAMA"], tgl, g.get('NPWP', ''), g.get('No_Rekening', ''),
+                    nip, nama_final, tgl, g.get('NPWP', ''), g.get('No_Rekening', ''),
                     st_k, j_anak, k_anak, j_istri, float(g.get('IWP_1pct') or 0),
-                    item["GOL"], item["JABATAN"], item["KELAS"],
-                    float(p.get("BESARAN_TPP") or item["BESARAN_TPP"]), kol13,
-                    float(item["BEBAN_KERJA"]), float(item["TEMPAT_BERTUGAS"]),
-                    float(item["KONDISI_KERJA"]), float(item["PRESTASI_KERJA"]),
-                    float(item["KELANGKAAN_PROFESI"]), nik, 0,
+                    gol_final, jab_final, kls_final,
+                    tpp_sblm, kol13,
+                    beban_k, float(l3.get("TEMPAT_BERTUGAS") or 0),
+                    float(l3.get("KONDISI_KERJA") or 0), float(l3.get("PRESTASI_KERJA") or 0),
+                    float(l3.get("KELANGKAAN_PROFESI") or 0), nik, 0,
                     g.get('Sumber', ''), g.get('Sumber_Halaman', '')
                 ]
                 if is_p3k: p3k_rows.append(row)
                 else: pns_rows.append(row)
-                all_records.append({"Status": "P3K" if is_p3k else "PNS", "NIP": nip, "Nama": item["NAMA"], "Gol": item["GOL"], "Jabatan": item["JABATAN"], "Gaji_Pokok": g.get("Gaji_Pokok", 0), "Gaji_Kotor": g.get("Jumlah_Kotor", 0), "Gaji_Bersih": g.get("Jumlah_Bersih", 0), "IWP_1pct": row[9], "TPP_Sebelum": row[13], "ASN_Kolom_13": kol13})
+                all_records.append({"Status": "P3K" if is_p3k else "PNS", "NIP": nip, "Nama": nama_final, "Gol": gol_final, "Jabatan": jab_final, "Gaji_Pokok": g.get("Gaji_Pokok", 0), "Gaji_Kotor": g.get("Jumlah_Kotor", 0), "Gaji_Bersih": g.get("Jumlah_Bersih", 0), "IWP_1pct": row[9], "TPP_Sebelum": row[13], "ASN_Kolom_13": kol13})
 
             out_pns = os.path.join(WORK_DIR, f"TPP_PNS_{nama_skl}_{periode_str}.xlsm")
             out_p3k = os.path.join(WORK_DIR, f"TPP_P3K_{nama_skl}_{periode_str}.xlsm")

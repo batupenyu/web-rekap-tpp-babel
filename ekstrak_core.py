@@ -38,6 +38,7 @@ def identify_pdf_type(pdf_path):
 
 def parse_perhitungan(pdf_path):
     data_map = {}
+    ordered_list = []
     with pdfplumber.open(pdf_path) as pdf:
         for page in pdf.pages:
             for table in page.extract_tables():
@@ -51,10 +52,28 @@ def parse_perhitungan(pdf_path):
                     if besaran_tpp < 100_000: continue
                     m_nip = re.search(r'(\d{18})', re.sub(r'\s+', '', second))
                     if not m_nip: continue
-                    data_map[m_nip.group(1)] = {
+                    nip = m_nip.group(1)
+                    nama_only = re.sub(r'NIP\.?\s*[\d\s]+', '', second, flags=re.IGNORECASE).strip()
+                    nama_only = re.sub(r'\s+', ' ', nama_only)
+                    gol = clean_text(row[2])
+                    jab = re.sub(r'\s+', ' ', clean_text(row[3]))
+                    kls_str = re.sub(r'\D', '', clean_text(row[4]))
+                    kls = int(kls_str) if kls_str else 0
+                    pot13 = clean_num(row[12])
+                    rec = {
+                        "NO": int(first),
+                        "NAMA": nama_only,
+                        "NIP": nip,
+                        "GOL": gol,
+                        "JABATAN": jab,
+                        "KELAS": kls,
                         "BESARAN_TPP": besaran_tpp,
-                        "POT_KINERJA_13": clean_num(row[12]),
+                        "POT_KINERJA_13": pot13,
                     }
+                    if nip not in data_map:
+                        data_map[nip] = rec
+                        ordered_list.append(rec)
+    data_map["__LIST__"] = ordered_list
     return data_map
 
 def bersihkan_nama(nama):
