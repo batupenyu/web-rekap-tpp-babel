@@ -574,36 +574,52 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
             cell_c.value = f'=IF(rekap_tpp!A{rekap_r}="","",rekap_tpp!A{rekap_r})'
             cell_c.number_format = '@' 
 
-        # Seragamkan ketebalan garis border paling kanan pada seluruh baris tabel pegawai di sheet 'bpjs'
+        # Temukan kolom paling kanan tabel bpjs termasuk batas akhir merged cell (misal S:T)
         last_table_col = 1
         for c_chk in range(1, ws_bpjs.max_column + 1):
             if ws_bpjs.cell(row=10, column=c_chk).value is not None:
                 last_table_col = c_chk
+        for rng in ws_bpjs.merged_cells.ranges:
+            if rng.min_row <= 10 <= rng.max_row and rng.min_col <= last_table_col <= rng.max_col:
+                last_table_col = max(last_table_col, rng.max_col)
 
-        ref_right_side = copy(ws_bpjs.cell(row=10, column=last_table_col).border.right)
-        if not ref_right_side or not ref_right_side.style:
-            ref_right_side = openpyxl.styles.Side(style='thin', color='000000')
+        # Gunakan gaya garis kanan terluar dari baris 10 (header/baris pertama) secara seragam
+        outer_side = copy(ws_bpjs.cell(row=10, column=last_table_col).border.right)
+        if not outer_side or not outer_side.style:
+            outer_side = openpyxl.styles.Side(style='medium', color='000000')
 
-        for idx in range(len(rows)):
-            bpjs_r = 10 + idx
-            cell_edge = ws_bpjs.cell(row=bpjs_r, column=last_table_col)
+        total_bpjs_row = bpjs_tot_r if 'bpjs_tot_r' in locals() else (10 + len(rows))
+        for r_edge in range(8, total_bpjs_row + 1):
+            # Pastikan tidak ada garis kanan berlebih di kolom dalam sebelum batas terluar
+            for c_in in range(last_table_col - 2, last_table_col):
+                if c_in >= 1:
+                    c_inner = ws_bpjs.cell(row=r_edge, column=c_in)
+                    b_in = c_inner.border
+                    # Jika berada di dalam merge yang sama dengan last_table_col, kosongkan garis kanannya
+                    in_same_merge = any(
+                        rng.min_row <= r_edge <= rng.max_row and rng.min_col <= c_in and rng.max_col == last_table_col
+                        for rng in ws_bpjs.merged_cells.ranges
+                    )
+                    if in_same_merge:
+                        c_inner.border = openpyxl.styles.Border(
+                            left=copy(b_in.left), right=openpyxl.styles.Side(style=None),
+                            top=copy(b_in.top), bottom=copy(b_in.bottom)
+                        )
+
+            cell_edge = ws_bpjs.cell(row=r_edge, column=last_table_col)
             b_old = cell_edge.border
             cell_edge.border = openpyxl.styles.Border(
                 left=copy(b_old.left),
-                right=copy(ref_right_side),
+                right=copy(outer_side),
                 top=copy(b_old.top),
                 bottom=copy(b_old.bottom)
             )
-            # Bersihkan border kiri yang tertinggal pada kolom kosong tepat di sebelah kanan tabel
-            cell_after = ws_bpjs.cell(row=bpjs_r, column=last_table_col + 1)
-            b_after = cell_after.border
-            cell_after.border = openpyxl.styles.Border(
-                left=openpyxl.styles.Side(style=None),
-                right=copy(b_after.right),
-                top=copy(b_after.top),
-                bottom=copy(b_after.bottom)
-            )
-    replace_pejabat_in_workbook(wb, pejabat_cfg or {}, periode_date)
+
+            # Bersihkan garis liar di sebelah kanan batas terluar tabel
+            for c_ext in range(last_table_col + 1, last_table_col + 5):
+                cell_after = ws_bpjs.cell(row=r_edge, column=c_ext)
+                cell_after.border = openpyxl.styles.Border()
+
     wb.save(output_path)
 
 col_logo, col_judul = st.columns([1, 11], vertical_alignment="center")
