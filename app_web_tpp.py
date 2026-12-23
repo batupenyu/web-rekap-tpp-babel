@@ -638,7 +638,7 @@ with col_logo:
     if os.path.exists(LOGO_PATH):
         st.image(LOGO_PATH, width=68)
 with col_judul:
-    st.title("Sistem Web Otomatisasi TPP & Gaji (Multi-Sekolah)")
+    st.title("Sistem Web Otomatisasi TPP & Gaji")
     st.caption("Pemerintah Provinsi Kepulauan Bangka Belitung — Dinas Pendidikan")
 
 with st.sidebar:
