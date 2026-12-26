@@ -721,13 +721,20 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
     replace_pejabat_in_workbook(wb, pejabat_cfg or {}, periode_date)
     wb.save(output_path)
 
-col_logo, col_judul = st.columns([1, 11], vertical_alignment="center")
+col_logo, col_judul, col_ketentuan = st.columns([1, 7, 4], vertical_alignment="center")
 with col_logo:
     if os.path.exists(LOGO_PATH):
         st.image(LOGO_PATH, width=68)
 with col_judul:
     st.title("Sistem Web Otomatisasi TPP & Gaji")
     st.caption("Pemerintah Provinsi Kepulauan Bangka Belitung — Dinas Pendidikan")
+with col_ketentuan:
+    st.info(
+        "**📋 Ketentuan File Master NIK (`.xlsx`)**\n"
+        "- **Baris 1 (Header):** Kolom A = `NIP` | Kolom B = `NIK`\n"
+        "- **Baris 2 dst.:** Isi **18 digit NIP** (Kolom A) & **16 digit NIK** (Kolom B)\n"
+        "- **Format:** Simpan dalam satu sheet aktif (`.xlsx`), tanpa spasi/tanda baca"
+    )
 
 with st.sidebar:
     st.header("1️⃣ Upload Dokumen Bulanan")
