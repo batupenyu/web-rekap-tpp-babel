@@ -202,7 +202,7 @@ def inject_sheet_tert(wb, data_pdf=None, sheet_sumber="rekap_tpp", sheet_name="T
             matched_pdf_count += 1
         else:
             ws_ter[f"F{r}"] = f"=ROUND(('{ws_src.title}'!J{row_idx}*104.96)+((1+'{ws_src.title}'!I{row_idx}+'{ws_src.title}'!G{row_idx})*72420),0)"
-        ws_ter[f"G{r}"] = f"=SUM('{ws_src.title}'!N{row_idx},'{ws_src.title}'!O{row_idx})"
+        ws_ter[f"G{r}"] = f"='{ws_src.title}'!N{row_idx}"
         ws_ter[f"H{r}"] = f"=F{r}+G{r}"
         ws_ter[f"I{r}"] = f'=IF(H{r}<=0,0,IF(E{r}="A",INDEX($T$5:$T$48,MATCH(H{r},$R$5:$R$48,1)),IF(E{r}="B",INDEX($W$5:$W$44,MATCH(H{r},$U$5:$U$44,1)),IF(E{r}="C",INDEX($Z$5:$Z$45,MATCH(H{r},$X$5:$X$45,1)),0))))'
         ws_ter[f"J{r}"] = f"=ROUNDDOWN(H{r}*I{r},0)"
