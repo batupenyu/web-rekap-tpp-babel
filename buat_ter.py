@@ -254,7 +254,7 @@ def inject_sheet_tert(wb, data_pdf=None, sheet_sumber="rekap_tpp", sheet_name="T
     col_widths = {"A":6,"B":max_nama_len+4,"C":max_nip_len+4,"D":13,"E":14,"F":18,"G":18,"H":18,"I":14,"J":18,"K":18,"L":18,"M":16,"N":23,"O":25,"P":3,"Q":3,"R":15,"S":15,"T":10,"U":15,"V":15,"W":10,"X":15,"Y":15,"Z":10}
     for col_ltr, w in col_widths.items():
         ws_ter.column_dimensions[col_ltr].width = w
-    ws_ter.freeze_panes = "D5"
+    ws_ter.freeze_panes = None
     return matched_pdf_count
 
 def tambah_sheet_ter(file_input, data_pdf, folder_out="output", sheet_sumber="rekap_tpp", sheet_name="TERT"):
