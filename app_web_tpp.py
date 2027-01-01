@@ -6,6 +6,7 @@ import pdfplumber
 import openpyxl
 from google import genai
 from ekstrak_core import parse_perhitungan, parse_lembar3, parse_gaji_pdfs, identify_pdf_type
+from buat_ter import inject_sheet_tert, ekstrak_gaji_dari_pdf
 
 LOGO_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "logo_babel.png")
 st.set_page_config(
@@ -18,6 +19,7 @@ BASE_DIR         = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_TPL_PNS  = os.path.join(BASE_DIR, 'template', 'TPP PNS.xlsm')
 DEFAULT_TPL_P3K  = os.path.join(BASE_DIR, 'template', 'TPP P3K.xlsm')
 DEFAULT_INPUT    = os.path.join(BASE_DIR, 'input')
+DEFAULT_OUTPUT   = os.path.join(BASE_DIR, 'output')
 CONFIG_API_PATH  = os.path.join(BASE_DIR, "config_api.json")
 
 if "session_dir" not in st.session_state:
@@ -171,14 +173,12 @@ def replace_pejabat_in_workbook(wb, pejabat_cfg=None, periode_date=None):
             if bnd_col is None:
                 bnd_col = max(kpa_col + 4, 6)
 
-            # Bersihkan seluruh nilai 0 di area blok tanda tangan (top_row - 1 s.d. nama_row + 1)
             for r_c in range(max(1, top_row - 1), min(ws.max_row + 1, nama_row + 2)):
                 for c_c in range(1, ws.max_column + 1):
                     v_c = ws.cell(row=r_c, column=c_c).value
                     if v_c == 0:
                         ws.cell(row=r_c, column=c_c).value = None
 
-            # Unmerge baris top_row s.d. top_row + 2 agar 3 baris jabatan tidak tertutup
             for rng in list(ws.merged_cells.ranges):
                 if rng.min_row >= top_row and rng.max_row <= top_row + 2:
                     ws.unmerge_cells(str(rng))
@@ -198,7 +198,6 @@ def replace_pejabat_in_workbook(wb, pejabat_cfg=None, periode_date=None):
             ws.cell(row=nama_row + 1, column=bnd_col).value = bnd_nip_fmt
 
 def shift_merged_cells(ws, pivot_row, delta):
-    from openpyxl.worksheet.cell_range import CellRange
     saved_ranges = []
     for rng in list(ws.merged_cells.ranges):
         saved_ranges.append((rng.min_col, rng.min_row, rng.max_col, rng.max_row))
@@ -214,10 +213,10 @@ def shift_merged_cells(ws, pivot_row, delta):
             ws.merge_cells(start_row=min_r, start_column=min_c, end_row=max_r, end_column=max_c)
 
 def adjust_report_sheets(wb, target_count, sekolah_label=""):
-    import re
     from copy import copy
     from openpyxl.formula.translate import Translator
     from openpyxl.utils import get_column_letter
+    import math
 
     if target_count <= 0:
         return
@@ -268,7 +267,6 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
             del_start  = first_sheet_row + target_count
             del_amount = template_count - target_count
 
-            # Unmerge dulu sebelum delete_rows, lalu geser merged cells di bawahnya ke atas
             saved_rngs = [(rng.min_col, rng.min_row, rng.max_col, rng.max_row) for rng in ws.merged_cells.ranges]
             for rng in list(ws.merged_cells.ranges):
                 ws.unmerge_cells(str(rng))
@@ -293,7 +291,6 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
             ins_start  = last_sheet_row + 1
             ins_amount = target_count - template_count
 
-            # Unmerge dulu sebelum insert_rows agar baris baru tidak tertimpa merge baris TOTAL
             saved_rngs = [(rng.min_col, rng.min_row, rng.max_col, rng.max_row) for rng in ws.merged_cells.ranges]
             for rng in list(ws.merged_cells.ranges):
                 ws.unmerge_cells(str(rng))
@@ -346,7 +343,7 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
                 if not ws.cell(row=r_nom, column=10).value:
                     ws.cell(row=r_nom, column=10).value = f'=G{r_nom}*I{r_nom}'
                 if not ws.cell(row=r_nom, column=12).value:
-                    ws.cell(row=r_nom, column=12).value = f'=J{r_nom}-K{r_nom}' 
+                    ws.cell(row=r_nom, column=12).value = f'=J{r_nom}-K{r_nom}'
         for idx_no, r_curr in enumerate(range(first_sheet_row, final_last_row + 1), start=1):
             c_no = ws.cell(row=r_curr, column=1)
             if not (isinstance(c_no.value, str) and c_no.value.startswith('=')):
@@ -369,8 +366,6 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
                 if needed_width > curr_width:
                     ws.column_dimensions[col_letter].width = min(needed_width, 45)
 
-        # 4. Hitung tinggi row cell otomatis menyesuaikan isi sel & sel wrap_text (termasuk kolom rumus jabatan/nama)
-        import math
         for idx_r, r_curr in enumerate(range(first_sheet_row, final_last_row + 1)):
             max_visual_lines = 1
             for c_chk in range(1, ws.max_column + 1):
@@ -380,7 +375,6 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
                     continue
 
                 col_let = get_column_letter(c_chk)
-                # Cek lebar gabungan jika sel ini merupakan awal dari merged cell
                 col_w = ws.column_dimensions[col_let].width or 14
                 for rng in ws.merged_cells.ranges:
                     if rng.min_row <= r_curr <= rng.max_row and rng.min_col == c_chk:
@@ -390,12 +384,10 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
 
                 txt = str(val)
                 if txt.startswith('='):
-                    # Evaluasi panjang teks aktual untuk sel rumus Nama+NIP atau Jabatan agar wrap_text tetap pas
                     v_up = txt.upper()
                     if c_chk == 2 and ('CHAR(10)' in v_up or 'BPJS!B' in v_up):
                         max_visual_lines = max(max_visual_lines, 2)
                     elif ('BPJS!E' in v_up or 'REKAP_TPP' in v_up) and c_chk in (5, 12):
-                        # Kolom Jabatan (E di daftar nominatif) sering ter-wrap 2-3 baris
                         max_visual_lines = max(max_visual_lines, 2)
                     continue
 
@@ -411,10 +403,10 @@ def adjust_report_sheets(wb, target_count, sekolah_label=""):
 
             ws.row_dimensions[r_curr].height = max(24, max_visual_lines * 16 + 6)
 
-def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None, detected_sekolah=''):
-    import re
+def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None, detected_sekolah='', data_pdf_ter=None, copy_to_default_output=True):
     from copy import copy
     from openpyxl.formula.translate import Translator
+    import math
 
     wb = openpyxl.load_workbook(template_path, keep_vba=True)
     bpjs_sheet = next((n for n in wb.sheetnames if n.strip().lower() == 'bpjs'), None)
@@ -472,13 +464,11 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
                 cell_del.value = None
                 cell_del.border = openpyxl.styles.Border()
 
-    # Hilangkan seluruh border pada sheet 'rekap_tpp'
     no_border = openpyxl.styles.Border()
     for r_b in range(1, ws.max_row + 1):
         for c_b in range(1, max_col + 1):
             ws.cell(row=r_b, column=c_b).border = no_border
 
-    # Pertahankan huruf kolom asli Excel Table, hanya perbarui nomor baris akhirnya
     if ws.tables:
         for tbl in ws.tables.values():
             tbl.ref = re.sub(r'(\d+)$', str(new_last_row), tbl.ref)
@@ -486,8 +476,6 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
     skl_final = (pejabat_cfg.get('nama_pd', '').strip() if pejabat_cfg else '') or detected_sekolah.replace('_', ' ')
     adjust_report_sheets(wb, len(rows), skl_final)
 
-    # Sesuaikan tinggi baris untuk sel wrap_text yang menarik teks Jabatan panjang dari rekap_tpp
-    import math
     for sname in wb.sheetnames:
         if sname.strip().lower() in ('rekap_tpp', 'template', 'rekap per sekolah', 'sptjm'):
             continue
@@ -504,7 +492,6 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
                 if (w_s.row_dimensions[curr_r].height or 0) < needed_h:
                     w_s.row_dimensions[curr_r].height = needed_h
 
-    # Perbarui referensi baris TOTAL di sheet 'rekap per sekolah' agar sesuai jumlah pegawai dinamis
     rekap_skl_sheet = next((n for n in wb.sheetnames if 'rekap per sekolah' in n.strip().lower()), None)
     dn_sheet        = next((n for n in wb.sheetnames if 'daftar nominatif' in n.strip().lower()), None)
 
@@ -522,16 +509,14 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
                     return r
             return start_search_row
 
-        dn_tot_r   = find_total_row(dn_sheet, 12 + len(rows), 7)    # Kolom G (7) pada daftar nominatif
-        bpjs_tot_r = find_total_row(bpjs_sheet, 10 + len(rows), 15) # Kolom O (15) pada bpjs
+        dn_tot_r   = find_total_row(dn_sheet, 12 + len(rows), 7)
+        bpjs_tot_r = find_total_row(bpjs_sheet, 10 + len(rows), 15)
 
-        # C8 = Total TPP dari daftar nominatif; D8, E8, F8 = Total Pajak, BPJS 1%, BPJS 4% dari bpjs
         ws_skl['C8'].value = f"='daftar nominatif'!G{dn_tot_r}"
         ws_skl['D8'].value = f"=bpjs!O{bpjs_tot_r}"
         ws_skl['E8'].value = f"=bpjs!M{bpjs_tot_r}"
         ws_skl['F8'].value = f"=bpjs!L{bpjs_tot_r}"
 
-    # Perbarui referensi 'daftar nominatif'!G39 pada seluruh sel sheet 'sptjm' (termasuk ArrayFormula)
     sptjm_sheet = next((n for n in wb.sheetnames if 'sptjm' in n.strip().lower()), None)
     if sptjm_sheet:
         ws_sptjm = wb[sptjm_sheet]
@@ -554,11 +539,9 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
                         else:
                             cell.value = new_formula
 
-    # Sesuaikan jumlah baris, rumus/nilai tetap, Excel Table, dan hilangkan border pada sheet 'template'
     tpl_sheet = next((n for n in wb.sheetnames if n.strip().lower() == 'template'), None)
     if tpl_sheet:
         ws_tpl = wb[tpl_sheet]
-        # Cari baris data pegawai pada sheet 'template' (baris ke-2 s.d. baris terakhir yang memiliki data/rumus)
         tpl_data_rows = []
         for r_t in range(2, ws_tpl.max_row + 1):
             has_val = any(ws_tpl.cell(row=r_t, column=c_t).value is not None for c_t in range(1, min(ws_tpl.max_column + 1, 20)))
@@ -580,7 +563,6 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
                     for c_d in range(1, max_tpl_c + 1):
                         ws_tpl.cell(row=r_d, column=c_d).value = None
             elif target_cnt > curr_tpl_cnt:
-                # Salin nilai statis (2, 0, 1, 120, Sumsel Babel, dll.) & terjemahkan rumus dari first_tpl_r ke baris baru
                 for offset in range(curr_tpl_cnt, target_cnt):
                     dst_r = first_tpl_r + offset
                     for c_t in range(1, max_tpl_c + 1):
@@ -599,27 +581,22 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
                         else:
                             dst_c.value = v_src
 
-            # Update rentang Excel Table pada sheet 'template' jika ada
             final_tpl_end = max(first_tpl_r, first_tpl_r + target_cnt - 1)
             if ws_tpl.tables:
                 for tbl in ws_tpl.tables.values():
                     tbl.ref = re.sub(r'(\d+)$', str(final_tpl_end), tbl.ref)
 
-        # Hilangkan seluruh garis border pada sheet 'template'
         no_bdr = openpyxl.styles.Border()
         for r_b in range(1, ws_tpl.max_row + 1):
             for c_b in range(1, ws_tpl.max_column + 1):
                 ws_tpl.cell(row=r_b, column=c_b).border = no_bdr
 
-        # Set tinggi baris (row height) pada sheet 'template' menjadi 14.5
         for r_h in range(2, ws_tpl.max_row + 1):
             ws_tpl.row_dimensions[r_h].height = 14.5
 
-    # Rapikan tinggi baris, lebar kolom, dan perataan teks pada sheet 'bank'
     bank_sheet = next((n for n in wb.sheetnames if 'bank' in n.strip().lower()), None)
     if bank_sheet:
         ws_bank = wb[bank_sheet]
-        # Perlebar kolom B (Nama + NIP) dan kolom C (Nama Pemilik Rekening)
         if (ws_bank.column_dimensions['B'].width or 0) < 32:
             ws_bank.column_dimensions['B'].width = 32
         if (ws_bank.column_dimensions['C'].width or 0) < 28:
@@ -628,7 +605,6 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
         for r_bk in range(1, ws_bank.max_row + 1):
             val_a = str(ws_bank.cell(row=r_bk, column=1).value or "").strip()
             val_b = str(ws_bank.cell(row=r_bk, column=2).value or "").strip()
-            # Deteksi baris data pegawai (kolom A berupa nomor urut atau kolom B berisi rumus/nama)
             if val_a.isdigit() or 'bpjs!b' in val_b.lower() or 'rekap_tpp!' in val_b.lower() or 'nip.' in val_b.lower():
                 ws_bank.row_dimensions[r_bk].height = 34
                 for c_bk in range(1, min(ws_bank.max_column + 1, 15)):
@@ -639,7 +615,6 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
                         al_bk.wrap_text = True
                     cell_bk.alignment = al_bk
 
-    # Set cell B47 (dan seluruh area tanda tangan bawah) pada sheet 'bpjs' menjadi normal (wrap_text = False)
     if bpjs_sheet:
         ws_bpjs = wb[bpjs_sheet]
         for r_norm in range(38, min(ws_bpjs.max_row + 1, 80)):
@@ -650,7 +625,6 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
                     al_norm.wrap_text = False
                     cell_t.alignment = al_norm
 
-    # Set cell B10 (Nama & NIP) dan C10 (NIP) pada sheet 'bpjs' langsung dari 'rekap_tpp'
     if bpjs_sheet and len(rows) > 0:
         ws_bpjs = wb[bpjs_sheet]
         if pejabat_cfg:
@@ -668,12 +642,10 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
             al.wrap_text = True
             cell_b.alignment = al
 
-            # Pastikan kolom C (NIP) terhubung langsung ke rekap_tpp!A{rekap_r}
             cell_c = ws_bpjs.cell(row=bpjs_r, column=3)
             cell_c.value = f'=IF(rekap_tpp!A{rekap_r}="","",rekap_tpp!A{rekap_r})'
-            cell_c.number_format = '@' 
+            cell_c.number_format = '@'
 
-        # Temukan kolom paling kanan tabel bpjs termasuk batas akhir merged cell (misal S:T)
         last_table_col = 1
         for c_chk in range(1, ws_bpjs.max_column + 1):
             if ws_bpjs.cell(row=10, column=c_chk).value is not None:
@@ -682,18 +654,15 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
             if rng.min_row <= 10 <= rng.max_row and rng.min_col <= last_table_col <= rng.max_col:
                 last_table_col = max(last_table_col, rng.max_col)
 
-        # Samakan gaya garis kanan dengan baris header INSTANSI (baris 7/8) agar 100% seragam dari atas sampai bawah
         hdr_side = copy(ws_bpjs.cell(row=8, column=last_table_col).border.right)
         outer_side = hdr_side if (hdr_side and hdr_side.style) else openpyxl.styles.Side(style='thin', color='000000')
 
         total_bpjs_row = bpjs_tot_r if 'bpjs_tot_r' in locals() else (10 + len(rows))
         for r_edge in range(7, total_bpjs_row + 1):
-            # Pastikan tidak ada garis kanan berlebih di kolom dalam sebelum batas terluar
             for c_in in range(last_table_col - 2, last_table_col):
                 if c_in >= 1:
                     c_inner = ws_bpjs.cell(row=r_edge, column=c_in)
                     b_in = c_inner.border
-                    # Jika berada di dalam merge yang sama dengan last_table_col, kosongkan garis kanannya
                     in_same_merge = any(
                         rng.min_row <= r_edge <= rng.max_row and rng.min_col <= c_in and rng.max_col == last_table_col
                         for rng in ws_bpjs.merged_cells.ranges
@@ -713,13 +682,17 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
                 bottom=copy(b_old.bottom)
             )
 
-            # Bersihkan garis liar di sebelah kanan batas terluar tabel
             for c_ext in range(last_table_col + 1, last_table_col + 5):
                 cell_after = ws_bpjs.cell(row=r_edge, column=c_ext)
                 cell_after.border = openpyxl.styles.Border()
 
     replace_pejabat_in_workbook(wb, pejabat_cfg or {}, periode_date)
+    inject_sheet_tert(wb, data_pdf=data_pdf_ter, sheet_sumber='rekap_tpp', sheet_name='TERT')
     wb.save(output_path)
+
+    if copy_to_default_output:
+        os.makedirs(DEFAULT_OUTPUT, exist_ok=True)
+        wb.save(os.path.join(DEFAULT_OUTPUT, os.path.basename(output_path)))
 
 col_logo, col_judul, col_ketentuan = st.columns([1, 7, 4], vertical_alignment="center")
 with col_logo:
@@ -789,13 +762,14 @@ if proses_btn:
     if not perhitungan_files or not lembar3_files:
         st.error("File PDF 'perhitungan' dan 'lembar3' wajib diunggah terlebih dahulu!")
     else:
-        with st.spinner("Mengekstrak data & menyusun file XLSM..."):
+        with st.spinner("Mengekstrak data & menyusun file XLSM (+ Sheet TERT)..."):
             periode_str, periode_date, nama_skl, tot_pdf_15 = get_pdf_info(perhitungan_files[0])
             nik_map = load_nik_map([WORK_DIR, DEFAULT_INPUT])
             p_map   = parse_perhitungan(perhitungan_files[0])
             l3_list = parse_lembar3(lembar3_files[0]) if lembar3_files else []
             l3_map  = {x["NIP"]: x for x in l3_list}
             g_map   = parse_gaji_pdfs(active_dir)
+            data_pdf_ter = ekstrak_gaji_dari_pdf([active_dir, DEFAULT_INPUT])
 
             master_pegawai = p_map.get("__LIST__", []) or l3_list
 
@@ -820,7 +794,6 @@ if proses_btn:
                 st_k, j_anak, k_anak, j_istri = parse_kawin(g.get('Status_Kawin', ''), g.get('JMLH', 0), g.get('JIWA', 0))
                 is_p3k = ('P3K' in g.get('Sumber', '').upper()) or ('PPPK' in g.get('Sumber', '').upper()) or ('(P3K)' in jab_final.upper()) or (gol_final in ['V', 'VII', 'IX', 'X', 'XI']) or (len(nip) >= 14 and nip[12:14] == '21')
 
-                # Jika lembar3 tidak tersedia untuk pegawai ini, isi Beban Kerja dengan Besaran TPP agar tidak nol
                 beban_k = float(l3.get("BEBAN_KERJA") if l3 else tpp_sblm)
                 row = [
                     nip, nama_final, tgl, g.get('NPWP', ''), g.get('No_Rekening', ''),
@@ -839,8 +812,8 @@ if proses_btn:
             out_pns = os.path.join(WORK_DIR, f"TPP_PNS_{nama_skl}_{periode_str}.xlsm")
             out_p3k = os.path.join(WORK_DIR, f"TPP_P3K_{nama_skl}_{periode_str}.xlsm")
             pejabat_cfg = {"nama_pd": nama_pd, "wilayah": wilayah, "ks_nama": ks_nama, "ks_nip": ks_nip, "bnd_nama": bnd_nama, "bnd_nip": bnd_nip}
-            write_xlsm(tpl_pns, out_pns, pns_rows, periode_date, pejabat_cfg, nama_skl)
-            write_xlsm(tpl_p3k, out_p3k, p3k_rows, periode_date, pejabat_cfg, nama_skl)
+            write_xlsm(tpl_pns, out_pns, pns_rows, periode_date, pejabat_cfg, nama_skl, data_pdf_ter, copy_to_default_output=True)
+            write_xlsm(tpl_p3k, out_p3k, p3k_rows, periode_date, pejabat_cfg, nama_skl, data_pdf_ter, copy_to_default_output=True)
 
             st.session_state["hasil"] = {
                 "sekolah": nama_skl.replace("_", " "), "periode": periode_str,
@@ -861,7 +834,7 @@ if "hasil" in st.session_state:
     c4.metric("PDF Perhitungan (Kolom 15)", format_rp(h["tot_pdf"]), delta=f"Selisih: {format_rp(selisih)}", delta_color="normal" if abs(selisih) < 1 else "inverse")
 
     if abs(selisih) < 1:
-        st.success("✔ CROSS-CHECK VALID — Selisih Rp 0,00")
+        st.success("✔ CROSS-CHECK VALID — Selisih Rp 0,00 (Sheet TERT otomatis ditambahkan)")
     else:
         st.error(f"⚠ TERDAPAT SELISIH {format_rp(abs(selisih))}")
 
