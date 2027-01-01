@@ -255,7 +255,191 @@ def inject_sheet_tert(wb, data_pdf=None, sheet_sumber="rekap_tpp", sheet_name="T
     for col_ltr, w in col_widths.items():
         ws_ter.column_dimensions[col_ltr].width = w
     ws_ter.freeze_panes = None
+    inject_sheet_slip_ter(wb, sheet_ter=sheet_name, sheet_slip="Slip_TER")
     return matched_pdf_count
+
+
+def inject_sheet_slip_ter(wb, sheet_ter="TERT", sheet_slip="Slip_TER"):
+    from openpyxl.worksheet.datavalidation import DataValidation
+    if sheet_ter not in wb.sheetnames:
+        return
+    if sheet_slip in wb.sheetnames:
+        del wb[sheet_slip]
+
+    idx_ter = wb.sheetnames.index(sheet_ter)
+    ws_slip = wb.create_sheet(title=sheet_slip, index=idx_ter + 1)
+    ws_ter = wb[sheet_ter]
+
+    # Cari baris terakhir data pegawai di sheet TERT (sebelum baris TOTAL)
+    last_data_row = 5
+    for r in range(5, ws_ter.max_row + 1):
+        val_a = ws_ter[f"A{r}"].value
+        if val_a == "TOTAL" or val_a is None:
+            break
+        last_data_row = r
+
+    font_kop = Font(name="Calibri", size=12, bold=True, color="1F4E78")
+    font_sub = Font(name="Calibri", size=10, italic=True, color="333333")
+    font_sec = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    font_lbl = Font(name="Calibri", size=10)
+    font_val = Font(name="Calibri", size=10, bold=True)
+    font_net = Font(name="Calibri", size=11, bold=True, color="1F4E78")
+
+    fill_sec = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="solid")
+    fill_pick = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid")
+    fill_net = PatternFill(start_color="D9E1F2", end_color="D9E1F2", fill_type="solid")
+
+    thin = Side(border_style="thin", color="BFBFBF")
+    med_b = Side(border_style="medium", color="1F4E78")
+    border_cell = Border(left=thin, right=thin, top=thin, bottom=thin)
+    border_net = Border(left=thin, right=thin, top=thin, bottom=med_b)
+
+    align_c = Alignment(horizontal="center", vertical="center")
+    align_l = Alignment(horizontal="left", vertical="center")
+    align_r = Alignment(horizontal="right", vertical="center")
+
+    # Header Judul
+    ws_slip.merge_cells("B2:D2")
+    ws_slip["B2"] = "RINCIAN PERHITUNGAN PPh PASAL 21 (TER) & TPP PEGAWAI"
+    ws_slip["B2"].font = font_kop
+    ws_slip["B2"].alignment = align_c
+
+    ws_slip.merge_cells("B3:D3")
+    ws_slip["B3"] = "Berdasarkan PP No. 58 Tahun 2023 & PMK No. 168 Tahun 2023"
+    ws_slip["B3"].font = font_sub
+    ws_slip["B3"].alignment = align_c
+
+    # Pemilih Nama Pegawai (Dropdown)
+    ws_slip["B5"] = "Pilih Nama Pegawai :"
+    ws_slip["B5"].font = font_val
+    ws_slip["B5"].alignment = align_l
+    ws_slip["B5"].border = border_cell
+
+    ws_slip.merge_cells("C5:D5")
+    ws_slip["C5"] = f"={sheet_ter}!B5"
+    ws_slip["C5"].font = Font(name="Calibri", size=11, bold=True, color="000000")
+    ws_slip["C5"].fill = fill_pick
+    ws_slip["C5"].alignment = align_l
+    for col_c in ("C", "D"):
+        ws_slip[f"{col_c}5"].border = border_cell
+
+    dv = DataValidation(type="list", formula1=f"={sheet_ter}!$B$5:$B${last_data_row}", allow_blank=False)
+    dv.promptTitle = "Pilih Pegawai"
+    dv.prompt = "Klik tanda panah untuk memilih nama pegawai"
+    ws_slip.add_data_validation(dv)
+    dv.add("C5")
+
+    ws_slip.row_dimensions[5].height = 24
+
+    # Helper pembuat section & baris data
+    def add_section(row_num, title):
+        ws_slip.merge_cells(f"B{row_num}:D{row_num}")
+        ws_slip[f"B{row_num}"] = title
+        ws_slip[f"B{row_num}"].font = font_sec
+        ws_slip[f"B{row_num}"].fill = fill_sec
+        ws_slip[f"B{row_num}"].alignment = align_l
+        ws_slip.row_dimensions[row_num].height = 20
+        for col_c in ("B", "C", "D"):
+            ws_slip[f"{col_c}{row_num}"].border = border_cell
+
+    rng_nama = f"{sheet_ter}!$B$5:$B${last_data_row}"
+    def lookup_col(col_ltr):
+        return f"=IFERROR(INDEX({sheet_ter}!${col_ltr}$5:${col_ltr}${last_data_row},MATCH($C$5,{rng_nama},0)),0)"
+
+    # Section A: Identitas
+    add_section(7, "A. IDENTITAS & STATUS PAJAK PEGAWAI")
+    ident_rows = [
+        (8, "NIP / NIPPPK", lookup_col("C"), "@"),
+        (9, "Status PTKP", lookup_col("D"), "@"),
+        (10, "Kategori Tarif TER", lookup_col("E"), "@"),
+    ]
+    for r, lbl, fml, num_fmt in ident_rows:
+        ws_slip.row_dimensions[r].height = 19
+        ws_slip[f"B{r}"] = lbl
+        ws_slip[f"B{r}"].font = font_lbl
+        ws_slip[f"B{r}"].alignment = align_l
+        ws_slip.merge_cells(f"C{r}:D{r}")
+        ws_slip[f"C{r}"] = fml
+        ws_slip[f"C{r}"].font = font_val
+        ws_slip[f"C{r}"].alignment = align_l
+        ws_slip[f"C{r}"].number_format = num_fmt
+        for col_c in ("B", "C", "D"):
+            ws_slip[f"{col_c}{r}"].border = border_cell
+
+    # Section B: Penghasilan Bruto & Tarif TER
+    add_section(12, "B. DASAR PENGENAAN PAJAK (PENGHASILAN BRUTO)")
+    bruto_rows = [
+        (13, "1. Gaji Bruto Induk (Rp)", lookup_col("F"), "#,##0", False),
+        (14, "2. Tambahan Penghasilan Pegawai / TPP Bruto (Rp)", lookup_col("G"), "#,##0", False),
+        (15, "Total Penghasilan Bruto Sebulan (Rp)", lookup_col("H"), "#,##0", True),
+        (16, "Tarif Efektif Rata-Rata (TER) Berlaku", lookup_col("I"), "0.00%", True),
+    ]
+    for r, lbl, fml, num_fmt, is_bold in bruto_rows:
+        ws_slip.row_dimensions[r].height = 19
+        ws_slip[f"B{r}"] = lbl
+        ws_slip[f"B{r}"].font = font_val if is_bold else font_lbl
+        ws_slip[f"B{r}"].alignment = align_l
+        ws_slip.merge_cells(f"C{r}:D{r}")
+        ws_slip[f"C{r}"] = fml
+        ws_slip[f"C{r}"].font = font_val
+        ws_slip[f"C{r}"].alignment = align_r
+        ws_slip[f"C{r}"].number_format = num_fmt
+        for col_c in ("B", "C", "D"):
+            ws_slip[f"{col_c}{r}"].border = border_cell
+            if is_bold:
+                ws_slip[f"{col_c}{r}"].fill = PatternFill(start_color="F2F2F2", end_color="F2F2F2", fill_type="solid")
+
+    # Section C: Rincian PPh 21 & Potongan TPP
+    add_section(18, "C. PERHITUNGAN PPh PASAL 21 & PENERIMAAN BERSIH TPP")
+    pot_rows = [
+        (19, "PPh Pasal 21 Total (Bruto x Tarif TER)", lookup_col("J"), "#,##0", False),
+        (20, "Dikurangi: PPh Pasal 21 Gaji Ditanggung Pemerintah (DTP)", lookup_col("K"), "#,##0", False),
+        (21, "Potongan PPh Pasal 21 atas TPP (Rp)", lookup_col("L"), "#,##0", True),
+        (22, "Potongan IWP 1% (Rp)", lookup_col("M"), "#,##0", False),
+        (23, "Potongan Disiplin / Presensi / SKP (Rp)", lookup_col("N"), "#,##0", False),
+    ]
+    for r, lbl, fml, num_fmt, is_bold in pot_rows:
+        ws_slip.row_dimensions[r].height = 19
+        ws_slip[f"B{r}"] = lbl
+        ws_slip[f"B{r}"].font = font_val if is_bold else font_lbl
+        ws_slip[f"B{r}"].alignment = align_l
+        ws_slip.merge_cells(f"C{r}:D{r}")
+        ws_slip[f"C{r}"] = fml
+        ws_slip[f"C{r}"].font = font_val
+        ws_slip[f"C{r}"].alignment = align_r
+        ws_slip[f"C{r}"].number_format = num_fmt
+        for col_c in ("B", "C", "D"):
+            ws_slip[f"{col_c}{r}"].border = border_cell
+
+    # Baris Akhir: TPP Bersih Diterima
+    ws_slip.row_dimensions[24].height = 24
+    ws_slip["B24"] = "TPP BERSIH DITERIMA PEGAWAI (Rp)"
+    ws_slip["B24"].font = font_net
+    ws_slip["B24"].alignment = align_l
+    ws_slip.merge_cells("C24:D24")
+    ws_slip["C24"] = lookup_col("O")
+    ws_slip["C24"].font = font_net
+    ws_slip["C24"].alignment = align_r
+    ws_slip["C24"].number_format = "#,##0"
+    for col_c in ("B", "C", "D"):
+        ws_slip[f"{col_c}24"].fill = fill_net
+        ws_slip[f"{col_c}24"].border = border_net
+
+    ws_slip["B26"] = "*Catatan: Pilih nama Anda pada kotak kuning di atas (sel C5) untuk melihat rincian pribadi."
+    ws_slip["B26"].font = font_sub
+
+    ws_slip.column_dimensions["A"].width = 4
+    ws_slip.column_dimensions["B"].width = 48
+    ws_slip.column_dimensions["C"].width = 22
+    ws_slip.column_dimensions["D"].width = 16
+
+    # Pengaturan Cetak A4 1 Halaman
+    ws_slip.page_setup.orientation = ws_slip.ORIENTATION_PORTRAIT
+    ws_slip.page_setup.paperSize = ws_slip.PAPERSIZE_A4
+    ws_slip.sheet_properties.pageSetUpPr.fitToPage = True
+    ws_slip.page_setup.fitToWidth = 1
+    ws_slip.page_setup.fitToHeight = 1
+    ws_slip.print_area = "B2:D26"
 
 def tambah_sheet_ter(file_input, data_pdf, folder_out="output", sheet_sumber="rekap_tpp", sheet_name="TERT"):
     os.makedirs(folder_out, exist_ok=True)
