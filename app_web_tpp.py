@@ -411,7 +411,10 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None,
     wb = openpyxl.load_workbook(template_path, keep_vba=True)
     bpjs_sheet = next((n for n in wb.sheetnames if n.strip().lower() == 'bpjs'), None)
     if bpjs_sheet:
-        wb[bpjs_sheet]['C5'].value = periode_date
+        wb[bpjs_sheet]["C5"].value = periode_date
+        for r_hdr_bpjs in (7, 8):
+            if (wb[bpjs_sheet].row_dimensions[r_hdr_bpjs].height or 0) < 34:
+                wb[bpjs_sheet].row_dimensions[r_hdr_bpjs].height = 34
 
     ws = wb['rekap_tpp']
     old_max_row  = ws.max_row
