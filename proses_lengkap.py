@@ -6,6 +6,7 @@ from datetime import datetime, date
 import pdfplumber
 import openpyxl
 from ekstrak_core import parse_perhitungan, parse_lembar3, parse_gaji_pdfs
+from buat_ter import inject_sheet_tert, ekstrak_gaji_dari_pdf
 
 BASE_DIR     = os.path.dirname(os.path.abspath(__file__))
 INPUT_DIR    = os.path.join(BASE_DIR, 'input')
@@ -268,8 +269,9 @@ def write_xlsm(template_path, output_path, rows, periode_date, pejabat_cfg=None)
             tbl.ref = f"A1:{end_col_letter}{new_last_row}"
 
     replace_pejabat_in_workbook(wb, pejabat_cfg or {}, periode_date)
+    inject_sheet_tert(wb, data_pdf=ekstrak_gaji_dari_pdf([INPUT_DIR]), sheet_sumber="rekap_tpp", sheet_name="TERT")
     wb.save(output_path)
-    print(f"Selesai: {output_path} ({len(rows)} pegawai | bpjs!C5 = {periode_date.strftime('%Y-%m-%d')})")
+    print(f"Selesai (+ sheet TERT): {output_path} ({len(rows)} pegawai | bpjs!C5 = {periode_date.strftime('%Y-%m-%d')})")
 
 def main():
     perhitungan_pdf = find_pdf_by_keyword('perhitungan')
